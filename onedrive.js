@@ -424,6 +424,7 @@
           try { const mi = await g("GET", itemUrl(app + "/excel-mirror.json"), null, "", tok);
             if (mi && mi.eTag !== meta.mirTag) { const o = JSON.parse((await (await download(mi, tok)).text()).replace(/^\uFEFF/, "")); await setMeta("mirDone", o.done || []); await setMeta("mirAt", o.at || ""); await setMeta("mirTag", mi.eTag); } } catch (e) { /* Excel hasn't written it yet */ }
           mirror = { since: rec.since || "", done: new Set(meta.mirDone || []) };
+          if (H.mirrorSet) H.mirrorSet(mirror);
           await setMeta("mirBehind", H.mirrorBehind(mirror));
         }
         const nP = mirror ? H.mirrorBehind(mirror).n : H.pending(), name = c.entriesFolder + "/phone-entries-" + device + ".csv";
