@@ -149,7 +149,7 @@
     } catch (e) { return { ok: false, said: "Could not upload: " + (e.message || e) }; }
   }
   const downloadsApi = { save: async ({ filename, data, kind }) => {
-    if (/^tally-sales-.*\.xml$/i.test(filename)) {
+    if (/^tally-(sales|update)-.*\.xml$/i.test(filename)) {
       const file = new File([data], filename + ".txt", { type: "text/plain" }), r = await tallyToOneDrive(file);
       await tallyBox(file, r.said, r.ok); return { status: "saved", onedrive: r.ok };
     }

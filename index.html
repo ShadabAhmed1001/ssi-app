@@ -718,7 +718,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const bin = atob(b64), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     window.__SQL = SQL;
-    window.__ssi = { ents: (lot) => JSON.stringify(entries.filter((e) => e.lot_no === lot && e.type === "recipe").map((e) => ({ id: e.id, load_cur: e.load_cur, base_lot: e.base_lot, base_process: e.base_process, process: e.process, cells: e.cells }))), blank: (lot, page) => { startBlank(data.lotBy[lot], page, (t) => { throw new Error(t); }); return JSON.stringify({ ed: { key: ed.key, load_cur: ed.load_cur, base_lot: ed.base_lot, movePage: ed.movePage, head: ed.head }, got: recipeFromEditor() }); }, lotsNoRec: () => data.lots.filter((l) => l.process_page && !l.recKey).map((l) => l.lot_no + "|" + l.process_page).slice(0, 8), rec: (k) => getRecipe(k), openEd: (k) => openEditor(k), fromEd: () => recipeFromEditor(), rtTest: () => { const out = []; Object.keys(data.recipes).forEach((k) => { let r, a; try { r = getRecipe(k); if (!r) return; openEditor(k); a = recipeFromEditor(); } catch (e) { out.push(k + " | ERROR " + e.message); return; }
+    window.__ssi = { updFake: () => { const w = { temp: "APP-9001", vno: "99/26-27", tally_no: "99/26-27", date: "2026-11-05", party: "TEST PARTY", customer: "TEST", gstin: "", state: "West Bengal", lines: [{ lot: "L1", item: "COW CRYSTAL", desc: "L1 - 1 hides", sqft: 100, rate: 50, hides: 1, sides: 0, gst: 5, hsn: "4107", disc: 0 }], freight: 0, packing: 0, sampling: 0, discount: 0 }; return JSON.stringify({ xml: invUpdateXml(w, { vdate: "20261105" }) }); }, updXml: () => { const v = invoices.find((x) => x.tally_no && !isMark(x) && invTallyRow(x)); return v ? JSON.stringify({ no: v.tally_no, xml: invUpdateXml(v, invTallyRow(v)), total: invCalc(v).total, tally: invTallyRow(v).amount }) : "none"; }, ents: (lot) => JSON.stringify(entries.filter((e) => e.lot_no === lot && e.type === "recipe").map((e) => ({ id: e.id, load_cur: e.load_cur, base_lot: e.base_lot, base_process: e.base_process, process: e.process, cells: e.cells }))), blank: (lot, page) => { startBlank(data.lotBy[lot], page, (t) => { throw new Error(t); }); return JSON.stringify({ ed: { key: ed.key, load_cur: ed.load_cur, base_lot: ed.base_lot, movePage: ed.movePage, head: ed.head }, got: recipeFromEditor() }); }, lotsNoRec: () => data.lots.filter((l) => l.process_page && !l.recKey).map((l) => l.lot_no + "|" + l.process_page).slice(0, 8), rec: (k) => getRecipe(k), openEd: (k) => openEditor(k), fromEd: () => recipeFromEditor(), rtTest: () => { const out = []; Object.keys(data.recipes).forEach((k) => { let r, a; try { r = getRecipe(k); if (!r) return; openEditor(k); a = recipeFromEditor(); } catch (e) { out.push(k + " | ERROR " + e.message); return; }
     const bad = []; const o2 = { process: r.process, finishing: a.finishing, crust: a.crust }, f0 = finRows(r), f1 = finRows(o2), i0 = finIds(r), i1 = finIds(o2), c0 = crustIds(r.crust.map((x) => ({ r: x.r, f: x.f }))), c1 = crustIds(a.crust.map((x) => ({ r: x.r, f: x.f, s: x.s })));
     if (a.finishing.length !== r.finishing.length) bad.push("fin rows " + r.finishing.length + "->" + a.finishing.length);
     else a.finishing.forEach((x, n) => { const y = r.finishing[n]; if (x.i !== y.i || String(x.r) !== String(y.r) || x.d !== String(y.d || "").trim() || String(x.n || "") !== String(y.n || "").trim()) bad.push("fin row " + y.i + " changed"); else if (Math.abs((Number(f0[n].w) || 0) - (Number(f1[n].w) || 0)) > 0.002) bad.push("fin weight " + y.i + " " + f0[n].w + "->" + f1[n].w); });
@@ -2192,7 +2192,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     return n ? `<div class="count"><span>${n} found</span></div>` + html : `<p class="empty">Nothing matches. Try fewer words.</p>`;
   }
   // set by stamp.py at every release
-  const APP_BUILD = { v: 209, at: "2026-11-28T17:45:00+05:30", notes: "A lot whose process page has no recipe can now start a new blank recipe (Process, Start a new recipe). Removing an item from a PO now reaches the Excel backup too. Delivered quantity shows exact pieces and sqft (327.5 stays 327.5). More skins than the lot: edit the lot, say they belong to another lot, or give a reason (adjustment ledger). Short count goes to a SHORT ADJUSTMENT line. Part-billed delivery shows hides left from the bills, not from sqft. Wet blue rate no longer 'missing' for a lot with a count correction. Recipe sections are saved with the rows; copying finishing keeps sections; recipes are checked in Health check." };
+  const APP_BUILD = { v: 210, at: "2026-11-29T09:00:00+05:30", notes: "An invoice already in Tally can now be edited in the app and sent to Tally as an update of the same voucher (Update Tally button on the invoice). No second voucher is made. An invoice already in Tally, changed in the app, can now be updated in Tally from the app (Update Tally now). A lot whose process page has no recipe can now start a new blank recipe (Process, Start a new recipe). Removing an item from a PO now reaches the Excel backup too. Delivered quantity shows exact pieces and sqft (327.5 stays 327.5). More skins than the lot: edit the lot, say they belong to another lot, or give a reason (adjustment ledger). Short count goes to a SHORT ADJUSTMENT line. Part-billed delivery shows hides left from the bills, not from sqft. Wet blue rate no longer 'missing' for a lot with a count correction. Recipe sections are saved with the rows; copying finishing keeps sections; recipes are checked in Health check." };
   const appVer = () => { const d = new Date(APP_BUILD.at); return `SSI Production ${window.SSI_STANDALONE ? "app" : "(Claude version)"} · Version ${APP_BUILD.v}` + (isNaN(d) ? "" : ` · released ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}, ${d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST`); };
   window.__ssiVersion = () => appVer();
   // ================================================================ easier app (23-Nov-2026): simple mode, + Add, lot cards with QR, scanner, to-do
@@ -5071,7 +5071,8 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   let invSyncing = false;
   async function invSyncTally() {
     if (invSyncing || !store || !canWrite) return; invSyncing = true;
-    try { for (const v of invLive()) { if (v.tally_no || isMark(v)) continue; const t = tSale(v); if (t) await store.doc("invoices/" + v.id).update({ tally_no: t.vno, status: "tally", tally_at: new Date().toISOString(), tally_by: "Excel" }); } } catch (e) {} finally { invSyncing = false; }
+    try { for (const v of invLive()) { if (v.tally_fix && v.tally_update && v.tally_no && !isMark(v)) { const r = invTallyRow(v); if (r && Math.abs((Number(r.amount) || 0) - invCalc(v).total) <= 1) await store.doc("invoices/" + v.id).update({ tally_fix: null, tally_update: null, tally_updated_at: new Date().toISOString() }); } }
+      for (const v of invLive()) { if (v.tally_no || isMark(v)) continue; const t = tSale(v); if (t) await store.doc("invoices/" + v.id).update({ tally_no: t.vno, status: "tally", tally_at: new Date().toISOString(), tally_by: "Excel" }); } } catch (e) {} finally { invSyncing = false; }
   }
   // Tally's own series ("79/26-27") isn't applied to imported vouchers, so the app puts the number in the file
   function vnoNum(t) { const S = iset(), re = new RegExp("^" + String(S.vnoFmt).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("\\{n\\}", "(\\d+)") + "$"), m = String(t || "").trim().match(re); return m ? Number(m[1]) : 0; }
@@ -5192,9 +5193,9 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const tr = [["Mode", v.tmode && v.tmode !== "1 - Road" ? v.tmode.replace(/^\d - /, "") : ""], ["Transporter", v.transporter], ["Transporter ID", v.transid], ["Vehicle no", v.vehicle], ["Distance", Number(v.dist) > 0 ? v.dist + " km" : ""], ["LR / doc no", v.lr], ["LR date", v.lrdate ? fmtD(v.lrdate) : ""], ["E-way bill", v.eway], ["E-way date", v.ewaydate ? fmtD(v.ewaydate) : ""], ["Destination", v.dest]].filter((x) => x[1]);
     const fx = v.tally_fix;
     return `${flash ? `<p class="okmsg toast" role="status">${esc(flash)}</p>` : ""}${warn.length ? `<p class="fmsg bad">${esc(warn.join(" "))}</p>` : ""}
-      ${fx && v.tally_no ? `<div class="invfix"><p style="margin:0"><b>Changed after it was entered in Tally.</b> Make the same change to invoice ${esc(v.tally_no)} in Tally by hand (Alter the voucher). A new Tally file would enter it a second time.</p>
+      ${fx && v.tally_no ? `<div class="invfix"><p style="margin:0"><b>Changed after it was entered in Tally.</b> ${v.tally_update ? "Update sent to Excel " + esc(fmtS(v.tally_update.at)) + ": it changes invoice " + esc(v.tally_no) + " in Tally on its next run. This box goes away by itself when Tally shows the new total." : "Send the change to Tally from here, or make it in Tally by hand (Alter the voucher). A new Tally file would enter it a second time."}</p>
         <ul style="margin:4px 0 0;padding-left:18px">${(fx.notes || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul><p style="margin:4px 0 0">Total in Tally now ${rs(fx.before)} → should be ${rs(t.total)}.</p>
-        ${store && canWrite ? `<div class="acts" style="margin:6px 0 0"><button class="btn alt" data-inv="fixdone">Tally is updated</button></div>` : ""}</div>` : ""}
+        ${store && canWrite ? `<div class="acts" style="margin:6px 0 0"><button class="btn" data-inv="tupd">${v.tally_update ? "Send the update again" : "Update Tally now"}</button><button class="btn alt" data-inv="fixdone">Tally is updated</button></div><div id="invupd"></div>` : ""}</div>` : ""}
       <div class="kv"><div><span>Status</span><b>${v.tally_no ? "In Tally as " + esc(v.tally_no) : v.exported_at ? "Tally file made " + esc(fmtS(v.exported_at)) + ", not marked in Tally yet" : "Draft"}</b></div><div><span>App number</span><b>${esc(v.temp)}</b></div><div><span>Tally invoice no</span><b>${esc(v.tally_no || v.vno || "—")}</b></div><div><span>Date</span><b>${fmtD(v.date)}</b></div>
       <div><span>Party (Tally)</span><b>${esc(v.party)}</b></div><div><span>GSTIN</span><b>${esc(v.gstin || "—")}</b></div><div><span>State</span><b>${esc(v.state)}${t.intra ? " (CGST + SGST)" : " (IGST)"}</b></div></div>
       ${store && canWrite ? `<div class="acts lotacts">${v.tally_no ? "" : `<button class="btn" data-inv="xml">Make Tally file</button>`}<button class="btn${v.tally_no ? "" : " alt"}" data-inv="edit">Edit: add or remove deliveries</button><button class="btn alt" data-inv="pdf">Invoice PDF</button><button class="btn alt" data-inv="tally">${v.tally_no ? "Change Tally number" : "Entered in Tally"}</button>${!v.tally_no ? `<button class="btn alt" data-inv="delete">Delete</button>` : ""}</div>${!v.tally_no ? askXBtn() : ""}` : ""}
@@ -5363,6 +5364,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     if (a === "pdf") { pdfInvoice(v, b); return; }
     if (a === "edit") { inv = JSON.parse(JSON.stringify(v)); invShowAll = false; openForm("invoice:" + v.id); return; }
     if (a === "fixdone") { b.disabled = true; store.doc("invoices/" + v.id).update({ tally_fix: null }).then(() => { v.tally_fix = null; flash = "Noted: Tally matches the invoice."; showDetail(); }); return; }
+    if (a === "tupd") { b.disabled = true; invSendUpdate(v, $("#invupd")).finally(() => { b.disabled = false; }); return; }
     if (a === "xml") { invExport([v], $("#invout")); return; }
     if (a === "tally") { formOpen = "invtally"; showDetail(); return; }
     if (a === "delete") { formOpen = "invdel"; showDetail(); return; }
@@ -5452,7 +5454,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   const xe = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   const td = (s) => String(s || "").replace(/-/g, "");
   const am = (n) => r2(n).toFixed(2);
-  function invVoucherXml(v) {
+  function invVoucherXml(v, alter) {
     const S = iset(), t = invCalc(v), u = S.unit, T = (tag, val) => val === "" || val == null ? "" : `<${tag}>${xe(val)}</${tag}>`;
     // side comes from the ledger's place on the invoice, not the amount's sign: party debit = Yes, every other line (sales, taxes, charges, discount, round off) = No.
     // A minus round off sent as "Yes" showed in Tally as +0.38 on invoice 86 (25-Nov-2026); Tally's own exports keep "No" and put the minus on the amount.
@@ -5476,7 +5478,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
       + `<TRANSPORTDETAILS.LIST>${T("DOCUMENTDATE", td(v.lrdate))}${T("TRANSPORTERID", String(v.transid || "").trim().toUpperCase())}${T("DOCUMENTNUMBER", v.lr)}${T("TRANSPORTERNAME", v.transporter)}<TRANSPORTMODE>${xe(v.tmode || "1 - Road")}</TRANSPORTMODE>`
       + `${T("VEHICLENUMBER", String(v.vehicle || "").replace(/\s+/g, "").toUpperCase())}${v.vehicle ? `<VEHICLETYPE>${xe(v.vehtype || "R - Regular")}</VEHICLETYPE>` : ""}<DISTANCE>${Math.max(0, Math.round(Number(v.dist) || 0))}</DISTANCE></TRANSPORTDETAILS.LIST></EWAYBILLDETAILS.LIST>`;
     const consig = `${T("CONSIGNEEMAILINGNAME", v.party.trim())}${T("CONSIGNEEGSTIN", (v.gstin || "").toUpperCase())}${T("CONSIGNEESTATENAME", v.state)}<CONSIGNEECOUNTRYNAME>India</CONSIGNEECOUNTRYNAME>${T("CONSIGNEEPINCODE", toPin)}${T("PARTYPINCODE", toPin)}`;
-    return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${xe(S.vtype)}" ACTION="Create" OBJVIEW="Invoice Voucher View">`
+    return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER ${alter ? `DATE="${xe(alter.date)}" TAGNAME="Voucher Number" TAGVALUE="${xe(alter.vno)}" ` : ""}VCHTYPE="${xe(S.vtype)}" ACTION="${alter ? "Alter" : "Create"}" OBJVIEW="Invoice Voucher View">`
       + `<DATE>${td(v.date)}</DATE><EFFECTIVEDATE>${td(v.date)}</EFFECTIVEDATE>${T("VOUCHERTYPENAME", S.vtype)}${T("VOUCHERNUMBER", v.tally_no || v.vno || "")}${T("REFERENCE", v.temp)}${T("REFERENCEDATE", td(v.date))}`
       + `${T("PARTYLEDGERNAME", v.party.trim())}${T("PARTYNAME", v.party.trim())}${T("BASICBUYERNAME", v.party.trim())}${T("PARTYMAILINGNAME", v.party.trim())}${T("PARTYGSTIN", (v.gstin || "").toUpperCase())}${v.gstin ? "<GSTREGISTRATIONTYPE>Regular</GSTREGISTRATIONTYPE>" : "<GSTREGISTRATIONTYPE>Unregistered/Consumer</GSTREGISTRATIONTYPE>"}${T("STATENAME", v.state)}${T("PLACEOFSUPPLY", v.state)}<COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE>${T("CMPGSTIN", S.gstin)}${T("CMPGSTSTATE", S.state)}${consig}`
       + (v.addr ? `<ADDRESS.LIST TYPE="String">${String(v.addr).split(/\s*[,\n]\s*(?=\S)/).slice(0, 4).map((x) => T("ADDRESS", x)).join("")}</ADDRESS.LIST><BASICBUYERADDRESS.LIST TYPE="String">${T("BASICBUYERADDRESS", v.addr)}</BASICBUYERADDRESS.LIST>` : "")
@@ -5497,6 +5499,25 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const S = iset();
     return `<?xml version="1.0" encoding="UTF-8"?>\r\n<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${xe(S.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA>\r\n`
       + [invNewItems(list)].concat(list.map(invVoucherXml)).filter(Boolean).join("\r\n") + `\r\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>\r\n`;
+  }
+  // an invoice that is already in Tally, changed in the app: the same voucher is altered in Tally (29-Nov-2026). The file is named tally-update-*, which Excel reads on its own;
+  // it finds the voucher by its number and date, so it can't enter it twice.
+  const invTallyRow = (v) => tsRows().find((t) => String(t.vno).trim() === String(v.tally_no || "").trim());
+  function invUpdateXml(v, row) {
+    const S = iset(), d = String(row.vdate).replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3"), dt = new Date(d + "T00:00:00"), M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const alter = { vno: v.tally_no, date: String(dt.getDate()).padStart(2, "0") + "-" + M[dt.getMonth()] + "-" + dt.getFullYear() };
+    return `<?xml version="1.0" encoding="UTF-8"?>\r\n<ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${xe(S.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA>\r\n`
+      + [invNewItems([v]), invVoucherXml(v, alter)].filter(Boolean).join("\r\n") + `\r\n</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>\r\n`;
+  }
+  async function invSendUpdate(v, out) {
+    const row = invTallyRow(v);
+    if (!row) { if (out) out.innerHTML = `<p class="fmsg bad">Invoice ${esc(v.tally_no)} is not in the list of Tally vouchers Excel read, so it can't be updated from here yet. Wait for the next Tally refresh, or change it in Tally by hand.</p>`; return; }
+    const t = invCalc(v), text = invUpdateXml(v, row), name = "tally-update-" + v.temp + "-" + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "") + ".xml";
+    const dl = window.claude ? await window.claude.use("downloads") : null;
+    if (!dl) { if (out) out.innerHTML = `<p class="note">Copy this into a .xml file on the computer, then import it in Tally.</p><textarea class="copybox" readonly aria-label="Tally update file">${esc(text)}</textarea>`; return; }
+    try { await dl.save({ filename: name, data: text }); } catch (err) { if (err.code !== "declined" && out) out.innerHTML = `<p class="fmsg bad">${esc(err.message || "Could not send the update.")}</p>`; return; }
+    const u = { at: new Date().toISOString(), file: name, total: t.total }; await store.doc("invoices/" + v.id).update({ tally_update: u }); v.tally_update = u;
+    flash = "Update sent. Excel changes the voucher in Tally on its next run."; showDetail();
   }
   async function invExport(list, out) {
     if (!list.length) return;
