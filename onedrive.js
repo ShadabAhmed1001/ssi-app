@@ -285,12 +285,12 @@
     ready: () => configured() && !!account && !needLogin,
     syncNow: async () => { await sync("restore"); while (syncing) await new Promise((r) => setTimeout(r, 300)); },
     // "Sync with Excel and Tally now": this phone's entries go up first, then excel-now.txt asks Excel to run its import at once (21-Nov-2026)
-    askExcel: async () => {
+    askExcel: async (what) => {
       if (!account) throw new Error("Not signed in to OneDrive.");
       if (!navigator.onLine) throw new Error("No internet just now.");
       // only the small request file is waited for; this phone's entries go up in the background straight after (Excel looks once a minute)
       const tok = await token(); if (!tok) throw new Error("Sign in to OneDrive again.");
-      await g("PUT", itemUrl(cfg().entriesFolder + "/excel-now.txt") + ":/content", new Date().toISOString() + " " + device + " " + (me.name || ""), "text/plain", tok);
+      await g("PUT", itemUrl(cfg().entriesFolder + "/excel-now.txt") + ":/content", new Date().toISOString() + " " + device + " " + (me.name || "") + (what ? " " + what : ""), "text/plain", tok);
       kick(50); [75, 120, 180, 270].forEach((s2) => setTimeout(() => sync("change"), s2 * 1000));
       // Excel's answer and Tally's sales are two small files: look every 10 s for 4 minutes, without waiting for Excel's whole data
       const t0 = Date.now(), poll = async () => { try { const t = await token(); if (t) await lightCheck(t); } catch (e) { /* next time */ } if (Date.now() - t0 < 240000 && !lightDone) setTimeout(poll, 10000); };

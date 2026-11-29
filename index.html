@@ -718,7 +718,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const bin = atob(b64), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     window.__SQL = SQL;
-    window.__ssi = { entCount: () => { const o = {}; ["pending", "imported", "all"].forEach((k) => { filter.entries = k; o[k] = (entriesView().match(/class="ent"/g) || []).length; }); filter.entries = "pending"; return JSON.stringify(Object.assign(o, { gone: entries.filter(entGone).length, pend: entries.filter((e) => e.status === "pending").length })); }, diag: (cut) => { const ev = entries.filter((e) => ENGINE[e.type] && !enFolded.has(e.id) && (e.status === "pending" || e.status === "applied")).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id))); const rows2 = ev.map((e) => ({ id: e.id, t: e.type, at: String(e.created_at).slice(0, 16), lot: e.lot_no, ok: enApplied.has(e.id), err: engineErr[e.id] || "" })); const r = enCompact(cut, 1); return JSON.stringify({ n: rows2.length, firstBad: rows2.find((x) => !x.ok), bad: rows2.filter((x) => !x.ok).slice(0, 15), folded: enFolded.size, first: rows2.slice(0, 3), compactN: r ? r.n : null }); }, stockFake: () => { const w = { temp: "APP-9002", vno: "98/26-27", date: "2026-11-05", party: "TEST PARTY", customer: "TEST", gstin: "", state: "West Bengal", lines: [Object.assign(invStockLine(), { item: "SPLIT LEATHER", unit: "kg", sqft: 12.5, rate: 40, desc: "SPLIT LEATHER" })], freight: 0, packing: 0, sampling: 0, discount: 0 }; return JSON.stringify({ xml: invVoucherXml(w), total: invCalc(w).total }); }, updFake: () => { const w = { temp: "APP-9001", vno: "99/26-27", tally_no: "99/26-27", date: "2026-11-05", party: "TEST PARTY", customer: "TEST", gstin: "", state: "West Bengal", lines: [{ lot: "L1", item: "COW CRYSTAL", desc: "L1 - 1 hides", sqft: 100, rate: 50, hides: 1, sides: 0, gst: 5, hsn: "4107", disc: 0 }], freight: 0, packing: 0, sampling: 0, discount: 0 }; return JSON.stringify({ xml: invUpdateXml(w, { vdate: "20261105" }) }); }, updXml: () => { const v = invoices.find((x) => x.tally_no && !isMark(x) && invTallyRow(x)); return v ? JSON.stringify({ no: v.tally_no, xml: invUpdateXml(v, invTallyRow(v)), total: invCalc(v).total, tally: invTallyRow(v).amount }) : "none"; }, ents: (lot) => JSON.stringify(entries.filter((e) => e.lot_no === lot && e.type === "recipe").map((e) => ({ id: e.id, load_cur: e.load_cur, base_lot: e.base_lot, base_process: e.base_process, process: e.process, cells: e.cells }))), blank: (lot, page) => { startBlank(data.lotBy[lot], page, (t) => { throw new Error(t); }); return JSON.stringify({ ed: { key: ed.key, load_cur: ed.load_cur, base_lot: ed.base_lot, movePage: ed.movePage, head: ed.head }, got: recipeFromEditor() }); }, lotsNoRec: () => data.lots.filter((l) => l.process_page && !l.recKey).map((l) => l.lot_no + "|" + l.process_page).slice(0, 8), rec: (k) => getRecipe(k), openEd: (k) => openEditor(k), fromEd: () => recipeFromEditor(), rtTest: () => { const out = []; Object.keys(data.recipes).forEach((k) => { let r, a; try { r = getRecipe(k); if (!r) return; openEditor(k); a = recipeFromEditor(); } catch (e) { out.push(k + " | ERROR " + e.message); return; }
+    window.__ssi = { q: (sql, p) => rows(sql, p), errs: () => Object.assign({}, engineErr), entCount: () => { const o = {}; ["pending", "imported", "all"].forEach((k) => { filter.entries = k; o[k] = (entriesView().match(/class="ent"/g) || []).length; }); filter.entries = "pending"; return JSON.stringify(Object.assign(o, { gone: entries.filter(entGone).length, pend: entries.filter((e) => e.status === "pending").length })); }, diag: (cut) => { const ev = entries.filter((e) => ENGINE[e.type] && !enFolded.has(e.id) && (e.status === "pending" || e.status === "applied")).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id))); const rows2 = ev.map((e) => ({ id: e.id, t: e.type, at: String(e.created_at).slice(0, 16), lot: e.lot_no, ok: enApplied.has(e.id), err: engineErr[e.id] || "" })); const r = enCompact(cut, 1); return JSON.stringify({ n: rows2.length, firstBad: rows2.find((x) => !x.ok), bad: rows2.filter((x) => !x.ok).slice(0, 15), folded: enFolded.size, first: rows2.slice(0, 3), compactN: r ? r.n : null }); }, stockFake: () => { const w = { temp: "APP-9002", vno: "98/26-27", date: "2026-11-05", party: "TEST PARTY", customer: "TEST", gstin: "", state: "West Bengal", lines: [Object.assign(invStockLine(), { item: "SPLIT LEATHER", unit: "kg", sqft: 12.5, rate: 40, desc: "SPLIT LEATHER" })], freight: 0, packing: 0, sampling: 0, discount: 0 }; return JSON.stringify({ xml: invVoucherXml(w), total: invCalc(w).total }); }, updFake: () => { const w = { temp: "APP-9001", vno: "99/26-27", tally_no: "99/26-27", date: "2026-11-05", party: "TEST PARTY", customer: "TEST", gstin: "", state: "West Bengal", lines: [{ lot: "L1", item: "COW CRYSTAL", desc: "L1 - 1 hides", sqft: 100, rate: 50, hides: 1, sides: 0, gst: 5, hsn: "4107", disc: 0 }], freight: 0, packing: 0, sampling: 0, discount: 0 }; return JSON.stringify({ xml: invUpdateXml(w, { vdate: "20261105" }) }); }, updXml: () => { const v = invoices.find((x) => x.tally_no && !isMark(x) && invTallyRow(x)); return v ? JSON.stringify({ no: v.tally_no, xml: invUpdateXml(v, invTallyRow(v)), total: invCalc(v).total, tally: invTallyRow(v).amount }) : "none"; }, ents: (lot) => JSON.stringify(entries.filter((e) => e.lot_no === lot && e.type === "recipe").map((e) => ({ id: e.id, load_cur: e.load_cur, base_lot: e.base_lot, base_process: e.base_process, process: e.process, cells: e.cells }))), blank: (lot, page) => { startBlank(data.lotBy[lot], page, (t) => { throw new Error(t); }); return JSON.stringify({ ed: { key: ed.key, load_cur: ed.load_cur, base_lot: ed.base_lot, movePage: ed.movePage, head: ed.head }, got: recipeFromEditor() }); }, lotsNoRec: () => data.lots.filter((l) => l.process_page && !l.recKey).map((l) => l.lot_no + "|" + l.process_page).slice(0, 8), rec: (k) => getRecipe(k), openEd: (k) => openEditor(k), fromEd: () => recipeFromEditor(), rtTest: () => { const out = []; Object.keys(data.recipes).forEach((k) => { let r, a; try { r = getRecipe(k); if (!r) return; openEditor(k); a = recipeFromEditor(); } catch (e) { out.push(k + " | ERROR " + e.message); return; }
     const bad = []; const o2 = { process: r.process, finishing: a.finishing, crust: a.crust }, f0 = finRows(r), f1 = finRows(o2), i0 = finIds(r), i1 = finIds(o2), c0 = crustIds(r.crust.map((x) => ({ r: x.r, f: x.f }))), c1 = crustIds(a.crust.map((x) => ({ r: x.r, f: x.f, s: x.s })));
     if (a.finishing.length !== r.finishing.length) bad.push("fin rows " + r.finishing.length + "->" + a.finishing.length);
     else a.finishing.forEach((x, n) => { const y = r.finishing[n]; if (x.i !== y.i || String(x.r) !== String(y.r) || x.d !== String(y.d || "").trim() || String(x.n || "") !== String(y.n || "").trim()) bad.push("fin row " + y.i + " changed"); else if (Math.abs((Number(f0[n].w) || 0) - (Number(f1[n].w) || 0)) > 0.002) bad.push("fin weight " + y.i + " " + f0[n].w + "->" + f1[n].w); });
@@ -780,9 +780,16 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   // stay on the overlay in load(), so the mode can grow type by type. Switched on per phone for testing (ssi-records = app).
   let baseBytes = null, engineErr = {}, enApplied = new Set(), enFolded = new Set(), mirDone = null, mirSince = "";
   // an entry kept by the app is finished once Excel has taken it (its id in excel-mirror.json), it was made before the app took over the records, or it is closed into the base (29-Nov-2026)
-  const entGone = (e) => e.status === "pending" && (enFolded.has(e.id) || (mirDone && (mirDone.has(e.id) || (mirSince && String(e.created_at) < mirSince))));
+  // once Excel's list is known it decides: an entry closed into the base but not yet in Excel is still waiting for Excel (L545, L548, 29-Nov-2026)
+  const entGone = (e) => e.status === "pending" && (mirDone ? mirDone.has(e.id) || (mirSince && String(e.created_at) < mirSince) : enFolded.has(e.id));
   // still waiting: pending and not yet written by the app itself
   const isWait = (e) => e.status === "pending" && !enApplied.has(e.id);
+  // app keeps the records: the entries Excel's backup copy has taken (app/excel-mirror.json, mirDone above), passed in at every sync (29-Nov-2026)
+  const inExcel = (e) => !!(mirDone && mirDone.has(e.id));
+  // a saved entry may be changed in place only while nobody has used it yet: not recorded by the app and not taken by Excel.
+  // In app mode entries stay "pending" for ever, so the phones used to rewrite entries Excel had already imported (L542, L544,
+  // L548, L553 recipes; L557, L558 lot edits): the change never reached Excel, and the app could not apply it (29-Nov-2026)
+  const canReuse = (e) => isWait(e) && !inExcel(e);
   const recMode = () => { try { return localStorage.getItem("ssi-records") === "app"; } catch (e) { return false; } };
   const enRun = (sql, p) => { db.run(sql, p || []); };
   const enOne = (sql, p) => (rows(sql, p)[0] || null);
@@ -1472,7 +1479,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     about: [],
     mach: [],
     calc: [],
-    entries: [["pending", "Waiting for Excel"], ["imported", "Imported"], ["cancelled", "Cancelled"], ["all", "All"]],
+    entries: [["pending", "Waiting for Excel"], ["imported", "In Excel"], ["cancelled", "Cancelled"], ["all", "All"]],
   };
   function chips() {
     const f = !CHIPS[tab].length ? "" : filter[tab] || CHIPS[tab][0][0];
@@ -1635,7 +1642,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     if (!(tab === "chemicals" && filter.chemicals === "reorder")) items.sort(sorters[tab]);
     const card = { lots: lotCard, orders: orderCard, purchases: purchaseCard, chemicals: chemCard }[tab];
     const NEWB = { lots: ["new_lot", "New lot"], purchases: ["purchase", "New purchase"], orders: ["order", "New PO"], chemicals: ["chem_add", "Add chemical"] }[tab];
-    let html = (NEWB && false ? "" : "") + (tab === "chemicals" && filter.chemicals === "reorder" ? `<div class="acts" style="margin-top:8px"><button class="btn alt" data-pdf="reorder">Save PDF</button></div><div id="pdfmsg"></div>` : "") + `<div class="count"><span>${items.length} shown</span><span>${ws.length ? "matching “" + esc($("#q").value.trim()) + "”" : ""}</span></div>`;
+    let html = (NEWB && false ? "" : "") + (tab === "chemicals" ? stockAskLine() : "") + (tab === "chemicals" && filter.chemicals === "reorder" ? `<div class="acts" style="margin-top:8px"><button class="btn alt" data-pdf="reorder">Save PDF</button></div><div id="pdfmsg"></div>` : "") + `<div class="count"><span>${items.length} shown</span><span>${ws.length ? "matching “" + esc($("#q").value.trim()) + "”" : ""}</span></div>`;
     if (!items.length) html += `<p class="empty">Nothing matches. Try fewer words, or another filter above.</p>`;
     let lastGrp = null;
     const gname = { lots: ["", "Open lots", "Dispatched / dumped", "Archived"], orders: ["", "Open", "Delivered / archived"], purchases: ["", "Skins left", "Closed"], chemicals: ["", "In stock", "Zero stock"] }[tab];
@@ -2064,9 +2071,11 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   // asks Excel on the PC to run its import now: entries, invoice files to Tally, Tally's sales (installed app with OneDrive only)
   let excelLast = null;
   const askXBtn = () => window.__ssiOD && window.__ssiOD.askExcel ? `<div class="acts"><button class="btn alt" data-askexcel>Sync with Excel and Tally now</button></div><p class="note" id="askx-said" style="margin:0 2px">${excelLast ? esc("Excel last synced " + fmtST(String(excelLast.at || "")) + ": " + String(excelLast.result || "")) : ""}</p>` : "";
+  // Tally's stock is read by Excel on the PC; this asks it to read it now, from the phone (29-Nov-2026)
+  const stockAskLine = () => { const at = pbStockAt(); return window.__ssiOD && window.__ssiOD.askExcel ? `<p class="note" style="margin:6px 2px">Tally stock as Excel last read it: ${at ? esc(fmtST(at)) : "not read yet"}. <button class="mini" data-askexcel data-askstock>Read Tally stock now</button></p><p class="note" id="askx-said" style="margin:0 2px"></p>` : ""; };
   async function askExcel(b) {
-    const said = document.getElementById("askx-said"), old = b.textContent; b.disabled = true; b.textContent = "Asking Excel…";
-    try { await window.__ssiOD.askExcel(); if (said) { said.textContent = "Asked at " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + ". Excel on the PC does it within about a minute (Excel and Tally must be open). Its answer and Tally's sales show here as soon as they come."; said.className = "note"; } }
+    const said = document.getElementById("askx-said"), old = b.textContent, stock = b.hasAttribute("data-askstock"); b.disabled = true; b.textContent = "Asking Excel…";
+    try { await window.__ssiOD.askExcel(stock ? "[stock]" : ""); if (said && stock) { said.textContent = "Asked at " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + ". Excel on the PC reads Tally's stock within about a minute (Excel and Tally must be open); the stock here updates at the next sync after that."; said.className = "note"; } else if (said) { said.textContent = "Asked at " + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) + ". Excel on the PC does it within about a minute (Excel and Tally must be open). Its answer and Tally's sales show here as soon as they come."; said.className = "note"; } }
     catch (e) { if (said) { said.textContent = "Could not ask Excel: " + (e.message || e); said.className = "note bad"; } }
     b.disabled = false; b.textContent = old;
   }
@@ -2194,7 +2203,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     return n ? `<div class="count"><span>${n} found</span></div>` + html : `<p class="empty">Nothing matches. Try fewer words.</p>`;
   }
   // set by stamp.py at every release
-  const APP_BUILD = { v: 212, at: "2026-11-29T10:00:00+05:30", notes: "Phone entries waiting now lists only entries Excel has not taken yet; finished ones show under Imported. One entry the app refused (an old recipe edit) no longer stops older entries from being closed into the base. On an invoice, Add other item (no lot) bills stock that is not a lot: pick the Tally item, type quantity, unit and rate; no delivery is recorded. An invoice already in Tally can now be edited in the app and sent to Tally as an update of the same voucher (Update Tally button on the invoice). No second voucher is made. An invoice already in Tally, changed in the app, can now be updated in Tally from the app (Update Tally now). A lot whose process page has no recipe can now start a new blank recipe (Process, Start a new recipe). Removing an item from a PO now reaches the Excel backup too. Delivered quantity shows exact pieces and sqft (327.5 stays 327.5). More skins than the lot: edit the lot, say they belong to another lot, or give a reason (adjustment ledger). Short count goes to a SHORT ADJUSTMENT line. Part-billed delivery shows hides left from the bills, not from sqft. Wet blue rate no longer 'missing' for a lot with a count correction. Recipe sections are saved with the rows; copying finishing keeps sections; recipes are checked in Health check." };
+  const APP_BUILD = { v: 213, at: "2026-11-29T13:30:00+05:30", notes: "Phone entries: Waiting for Excel now lists only what Excel has not taken yet; In Excel lists what it has. An entry Excel has already taken is never changed again: a new edit of a recipe, lot, PO or purchase is saved as a new entry, so it always reaches Excel (L542, L544, L548, L553 recipes and L557, L558 lot edits were lost this way). Chemicals: Read Tally stock now asks Excel on the PC to read Tally's stock at once. Excel's backup copy gets each recipe whole and each chemical adjustment with the phone's own quantities. Phone entries waiting now lists only entries Excel has not taken yet; finished ones show under Imported. One entry the app refused (an old recipe edit) no longer stops older entries from being closed into the base. On an invoice, Add other item (no lot) bills stock that is not a lot: pick the Tally item, type quantity, unit and rate; no delivery is recorded. An invoice already in Tally can now be edited in the app and sent to Tally as an update of the same voucher (Update Tally button on the invoice). No second voucher is made. An invoice already in Tally, changed in the app, can now be updated in Tally from the app (Update Tally now). A lot whose process page has no recipe can now start a new blank recipe (Process, Start a new recipe). Removing an item from a PO now reaches the Excel backup too. Delivered quantity shows exact pieces and sqft (327.5 stays 327.5). More skins than the lot: edit the lot, say they belong to another lot, or give a reason (adjustment ledger). Short count goes to a SHORT ADJUSTMENT line. Part-billed delivery shows hides left from the bills, not from sqft. Wet blue rate no longer 'missing' for a lot with a count correction. Recipe sections are saved with the rows; copying finishing keeps sections; recipes are checked in Health check." };
   const appVer = () => { const d = new Date(APP_BUILD.at); return `SSI Production ${window.SSI_STANDALONE ? "app" : "(Claude version)"} · Version ${APP_BUILD.v}` + (isNaN(d) ? "" : ` · released ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}, ${d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST`); };
   window.__ssiVersion = () => appVer();
   // ================================================================ easier app (23-Nov-2026): simple mode, + Add, lot cards with QR, scanner, to-do
@@ -3464,7 +3473,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     excelDone: (o) => { excelLast = o; const el = document.getElementById("askx-said"); if (el) { el.textContent = "Excel finished " + fmtST(String(o.at || "")) + ": " + String(o.result || "") + (o.tally === false ? " (Tally was not answering)" : ""); el.className = o.tally === false ? "note bad" : "note"; } },
     builtAt: () => String(one("SELECT value FROM meta WHERE key='built_at'") || ""),
     // records kept by the app: the base all phones start from, and Tally's stock and prices from Excel's files
-    waitingForExcel: () => entries.filter((e) => e.status === "pending" && !APP_ONLY.includes(e.type)).length, // app-only entries (PO shares) never go to Excel (22-Nov-2026)
+    waitingForExcel: () => entries.filter((e) => e.status === "pending" && !APP_ONLY.includes(e.type) && !inExcel(e)).length, // app-only entries (PO shares) never go to Excel (22-Nov-2026)
     baseBytes: () => baseBytes,
     compact: (cutoff, min) => enCompact(cutoff, min),
     useBase: async (bytes) => { await publishSnapshot(bytes, () => {}); open(window.__SQL, bytes, "base"); },
@@ -4515,9 +4524,15 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const cells = isLoad ? fullCells(after) : diffCells(cellsOf(base), cellsOf(after));
     if (ed.base_lot) { cells.C1 = ed.lot; }
     if (!Object.keys(cells).length) { msg.textContent = "Nothing has changed."; return; }
-    const old = entries.find((e) => e.status === "pending" && e.type === "recipe" && e.lot_no === ed.lot && e.process === ed.process);
+    const old = entries.find((e) => canReuse(e) && e.type === "recipe" && e.lot_no === ed.lot && e.process === ed.process);
     const body = { type: "recipe", lot_no: ed.lot, process: ed.process, base_version: base.version, base_lot: ed.base_lot || "", base_process: ed.base_process || "", details: after.details, after, cells, status: "pending", entered_by: uid, created_at: old ? old.created_at : new Date().toISOString() };
     if (ed.load_cur !== undefined) body.load_cur = ed.load_cur;
+    // an edit written over a waiting "load" or "new recipe" entry keeps what that entry started from; otherwise Excel finds no
+    // recipe to apply it to (L558, 29-Nov-2026: "no saved recipe on 16. GRAIN SUEDE")
+    if (old && !isLoad && !ed.base_lot) {
+      if (old.load_cur !== undefined) { Object.assign(body, { load_cur: old.load_cur, base_lot: old.base_lot || "", base_process: old.base_process || "", base_version: old.base_version, cells: Object.assign(fullCells(after), { C1: ed.lot }) }); }
+      else if (old.base_lot) { const ob = dbRecipe(old.base_lot, old.base_process || ed.process); Object.assign(body, { base_lot: old.base_lot, base_process: old.base_process || "", base_version: old.base_version, cells: Object.assign(ob ? diffCells(cellsOf(ob), cellsOf(after)) : fullCells(after), { C1: ed.lot }) }); }
+    }
     btn.disabled = true; msg.textContent = "";
     try {
       if (ed.movePage) { const l = data.lotBy[ed.lot], next = {}; LOT_FIELDS.forEach((k) => { next[k] = l[k] ?? ""; }); next.process_page = ed.movePage;
@@ -4550,7 +4565,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     // a lot made on the phone has no Excel row yet: every field it shows is compared against nothing, so only real changes count
     const base = rows("SELECT * FROM lots WHERE lot_no=?", [lot])[0] || {}, built = String(one("SELECT value FROM meta WHERE key='built_at'") || "");
     entries.filter((e) => e.status === "imported" && e.type === "lot_edit" && e.lot_no === lot && String(e.created_at).slice(0, 19) > built).forEach((e) => Object.assign(base, e.changes));
-    const changes = {}, before = {}, shown = data.lotBy[lot] || {}, pend = (entries.find((e) => e.status === "pending" && e.type === "lot_edit" && e.lot_no === lot) || {}).changes || {};
+    const changes = {}, before = {}, shown = data.lotBy[lot] || {}, pend = (entries.find((e) => canReuse(e) && e.type === "lot_edit" && e.lot_no === lot) || {}).changes || {};
     for (const k of LOT_FIELDS) {
       const numeric = ["order_qty", "lot_pcs", "lot_sqft", "delivered_est"].includes(k), a0 = base[k] ?? "", b0 = String(next[k] ?? "").trim();
       // a field left as shown is not an edit, even if pending skins or deliveries make it differ from Excel
@@ -4563,7 +4578,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     return { changes, before };
   }
   async function writeLotEdit(lot, diff, reason) {
-    const old = entries.find((e) => e.status === "pending" && e.type === "lot_edit" && e.lot_no === lot);
+    const old = entries.find((e) => canReuse(e) && e.type === "lot_edit" && e.lot_no === lot);
     if (!Object.keys(diff.changes).length) { if (old) await store.doc("entries/" + old.id).update({ status: "cancelled" }); return; }
     await writeEntry(old ? store.doc("entries/" + old.id) : store.collection("entries").doc(), { type: "lot_edit", lot_no: lot, changes: diff.changes, before: diff.before, note: reason || (old && old.note) || "", status: "pending", entered_by: uid, created_at: old ? old.created_at : new Date().toISOString() });
   }
@@ -4572,7 +4587,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const next = { process_page: data.lotBy[lot].process_page || "" }; f.querySelectorAll("[data-lf]").forEach((i) => { next[i.dataset.lf] = i.value.trim(); });
     if (!next.customer) { msg.textContent = "Customer can't be empty."; return; }
     const diff = lotDiff(lot, next); if (diff.error) { msg.textContent = diff.error; return; }
-    const old = entries.find((e) => e.status === "pending" && e.type === "lot_edit" && e.lot_no === lot);
+    const old = entries.find((e) => canReuse(e) && e.type === "lot_edit" && e.lot_no === lot);
     if (!Object.keys(diff.changes).length && !old) { msg.textContent = "Nothing has changed."; return; }
     const why = $("#fl-why").value.trim(), num = (k) => (k in diff.changes ? diff.changes[k] - (Number(diff.before[k]) || 0) : 0);
     const dp = +num("lot_pcs").toFixed(4), dS = +num("lot_sqft").toFixed(2), extra = [];
@@ -6078,7 +6093,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
       return { lot, pend: e, from: String(e.data.from).toUpperCase(), pcs: Number(e.data.pcs) || 0, sqft: Number(e.data.sqft) || 0, date: e.data.date }; }
     const r = rows("SELECT * FROM purchase_ledger WHERE id=?", [Number(id)])[0];
     if (!r || String(r.status).toUpperCase() !== "OK") return { err: "That entry was cancelled in Excel. Update from Excel and look again." };
-    if (entries.some((e) => e.status === "pending" && e.type === "skins_back" && Number(e.data.id) === r.id)) return { err: "A change to this entry is already waiting for Excel. Cancel it under Phone entries, or wait for the import, then edit again." };
+    if (entries.some((e) => isWait(e) && e.type === "skins_back" && Number(e.data.id) === r.id)) return { err: "A change to this entry is already waiting for Excel. Cancel it under Phone entries, or wait for the import, then edit again." };
     const built = String(one("SELECT value FROM meta WHERE key='built_at'") || "");
     if (entries.some((e) => e.type === "skins_back" && e.status === "imported" && Number(e.data.id) === r.id && String(e.created_at).slice(0, 19) > built)) return { err: "This entry was changed in Excel after the app's data was made. Update from Excel, then edit again." };
     return { lot, r, from: String(r.from_key).toUpperCase(), pcs: Number(r.pcs) || 0, sqft: Number(r.sqft) || 0, date: String(r.entry_date || "").slice(0, 10) };
@@ -6303,7 +6318,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
       if (!need("#fe-sup")) return bad("The supplier can't be empty."); if (pcs <= 0) return bad("Enter the pieces received."); if (checkDate(date)) return bad(checkDate(date));
       if ((Math.abs(pcs - rec.p) > 0.0001 || Math.abs(sqft - rec.s) > 0.005) && one("SELECT COUNT(*) FROM purchase_ledger WHERE to_key=? AND entry_type='RECEIPT' AND status<>'VOID'", [k]) > 1) return bad("This purchase has more than one receipt. Change its quantity in Excel.");
       const cur1 = data.purchases.find((x) => x.key === k); if (pcs < cur1.outP - 0.0001 && warnOnce(f, cur1.outP + " pcs are already given out.")) return;
-      const old = entries.find((e) => e.status === "pending" && e.type === "purchase_edit" && e.lot_no === k);
+      const old = entries.find((e) => canReuse(e) && e.type === "purchase_edit" && e.lot_no === k);
       const body = { type: "purchase_edit", lot_no: k, data: { key: k, supplier: need("#fe-sup"), animal: need("#fe-ani"), grade: need("#fe-gra"), pcs, sqft, rate: numOf("#fe-rate"), per: need("#fe-per"), date }, before: { supplier: p.supplier ?? "", animal: p.animal ?? "", grade: p.grade ?? "", rate: p.rate ?? "", pcs: rec.p, sqft: rec.s }, status: "pending", entered_by: uid, created_at: old ? old.created_at : new Date().toISOString() };
       btn.disabled = true; writeEntry(old ? store.doc("entries/" + old.id) : store.collection("entries").doc(), body).then(() => closeForm("Purchase saved. It is waiting for Excel."), (e) => { btn.disabled = false; msg.textContent = saveError(e); }); return;
     }
@@ -6327,7 +6342,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
       if (!date) return bad("Enter the PO date."); if (!need("#fx-cust")) return bad("Enter the customer."); if (!item) return bad("Enter the item.");
       const qty = numOf("#fx-qty"), rate = numOf("#fx-rate"); let amount = numOf("#fx-amt"); if (qty <= 0) return bad("Order qty must be above 0.");
       const o0 = data.orders.find((x) => x.id === id); if ((qty !== (o0.qty_sqft || 0) || rate !== (o0.rate || 0)) && amount === (o0.amount || 0)) amount = +(qty * rate).toFixed(2);
-      const old = entries.find((e) => e.status === "pending" && e.type === "order_edit" && Number(e.data.line_id) === id);
+      const old = entries.find((e) => canReuse(e) && e.type === "order_edit" && Number(e.data.line_id) === id);
       const body = { type: "order_edit", lot_no: "PO " + b0.order_id, data: Object.assign({ line_id: id, order_id: b0.order_id, po_no: po, po_date: date, customer: need("#fx-cust"), item, hsn: need("#fx-hsn"), qty, rate, amount, due }, dueLots ? { due_lots: dueLots } : {}), before: { item: b0.item ?? "", qty: b0.qty_sqft ?? 0, rate: b0.rate ?? 0, customer: b0.customer ?? "" }, status: "pending", entered_by: uid, created_at: old ? old.created_at : new Date().toISOString() };
       body.lot_no = "PO " + po;
       btn.disabled = true; writeEntry(old ? store.doc("entries/" + old.id) : store.collection("entries").doc(), body).then(() => closeForm("PO saved. It is waiting for Excel."), (e) => { btn.disabled = false; msg.textContent = saveError(e); }); return;
@@ -6337,7 +6352,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
       const r = backRows(f.dataset.key).find((x) => String(x.id) === $("#fb-entry").value), pcs = numOf("#fb-pcs"), sqft = numOf("#fb-sqft");
       if (!r) return bad("Pick an entry."); if (!pcs && !sqft) return bad("Type the pcs and / or sqft to return.");
       if (pcs > r.leftP + 0.0001) return bad("That entry has only " + fmtN(r.leftP, 2) + " pcs."); if (sqft > r.leftS + 0.005) return bad("That entry has only " + fmtN(r.leftS, 2) + " sqft.");
-      const old = entries.find((e) => e.type === "skins_back" && e.status === "pending" && Number(e.data.id) === r.id), note = need("#fb-note");
+      const old = entries.find((e) => e.type === "skins_back" && canReuse(e) && Number(e.data.id) === r.id), note = need("#fb-note");
       if (old) { btn.disabled = true; store.doc("entries/" + old.id).update({ data: Object.assign({}, old.data, { pcs: +(old.data.pcs + pcs).toFixed(4), sqft: +(old.data.sqft + sqft).toFixed(2), note: note || old.data.note }) }).then(() => closeForm("Return updated. It is waiting for Excel."), (e) => { btn.disabled = false; msg.textContent = saveError(e); }); return; }
       if (/^L/i.test(r.from_key) && capCheck(f, lotLine(r.from_key), sqft, UP(r.from_key), msg)) return;
       const rs = $("#fb-rsl").style.display === "none" ? "" : $("#fb-rs").value, es = $("#fb-empty-w").style.display === "none" ? "" : $("#fb-empty").value;
@@ -6537,7 +6552,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
       try { after = clean.map((x) => { const i = x.i && x.i >= next ? x.i : next; if (i > 166) throw new Error("Too many lines. The sheet has room down to row 166."); next = i + 1; return { i, c: String(x.c ?? "").trim(), d: String(x.d ?? "").trim(), m: String(x.m ?? "").trim(), a: String(x.a ?? "").trim(), b: String(x.b ?? "").trim(), r: String(x.r ?? "").trim() }; }); } catch (e) { return bad(e.message); }
       const cellsD = (l) => { const c = {}; l.forEach((x) => { [["C", "c"], ["D", "d"], ["E", "m"], ["F", "a"], ["G", "b"], ["H", "r"]].forEach(([col, k]) => { c[col + x.i] = x[k] ?? ""; }); }); return c; };
       const base = dbDyes(proc), a0 = cellsD(base), cells = diffCells(a0, cellsD(after)), before = {}; Object.keys(cells).forEach((k) => { before[k] = a0[k] ?? ""; });
-      const old = entries.find((e) => e.status === "pending" && e.type === "dye" && e.process === proc);
+      const old = entries.find((e) => canReuse(e) && e.type === "dye" && e.process === proc);
       if (!Object.keys(cells).length) { if (old) { btn.disabled = true; store.doc("entries/" + old.id).update({ status: "cancelled" }).then(() => closeForm("Back to what Excel has.")); return; } return bad("Nothing has changed."); }
       const body = { type: "dye", lot_no: proc, process: proc, cells, before, after, status: "pending", entered_by: uid, created_at: old ? old.created_at : new Date().toISOString() };
       btn.disabled = true; msg.textContent = "";
@@ -6887,7 +6902,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   function entriesView() {
     if (!store) return `<p class="empty">Phone entries are not available in this view.</p>`;
     if (!entriesSeen) return `<p class="empty">Loading phone entries…</p>`;
-    const f = filter.entries || "pending", cnt = 0, rm = recMode(), list = entries.filter((e) => e.type !== "count" && (f === "all" || (f === "pending" ? e.status === "pending" && !(rm && entGone(e)) && !(!rm && APP_ONLY.includes(e.type)) : f === "imported" ? e.status === "imported" || (rm && entGone(e)) : e.status === f))).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), allN = list.length;
+    const f = filter.entries || "pending", cnt = 0, rm = recMode(), list = entries.filter((e) => e.type !== "count" && (f === "all" || (f === "pending" ? e.status === "pending" && !(rm && entGone(e) && !engineErr[e.id]) && !APP_ONLY.includes(e.type) : f === "imported" ? e.status === "imported" || (rm && entGone(e)) : e.status === f))).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), allN = list.length;
     list.splice(300);
     const n = data.pending.length, rec = recMode(), nErr = Object.keys(engineErr).length;
     const tools = rec ? `<p class="note" style="margin-top:8px">The app keeps the records: each entry is written as soon as it is saved.${nErr ? ` <span class="late">${nErr} could not be written; the reason is on each one. Cancel it and enter it again corrected.</span>` : ""}</p>` : n && canWrite && window.__ssiOD && window.__ssiOD.askExcel ? `<div class="acts" style="margin-top:8px"><button class="btn" data-askexcel>Send to Excel now</button><button class="btn alt" data-markall>Mark ${n} as imported</button></div><p class="note" id="askx-said">The entries go to OneDrive › Phone entries by themselves at every sync, and Excel on the PC imports them within 5 minutes. <b>Send to Excel now</b> puts them there at once and asks Excel to import them within about a minute (Excel must be open on the PC). Use Mark as imported only if Excel already has them.</p><p class="note"><button class="lnk" data-export>Share the file instead</button> (only if OneDrive isn't working)</p><div id="csvout"></div>`
@@ -6908,7 +6923,13 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const enc = (t) => String(t ?? "").replace(/\r?\n/g, "{nl}").replace(/\|~\|/g, "|");
     const pack = (o) => Object.entries(o || {}).map(([k, x]) => k + "=" + enc(x)).join("|~|");
     const list = (mirror ? src0 : recMode() ? data.pending.filter((e) => TALLY_TYPES.includes(e.type)) : data.pending).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-    return [head.join(",")].concat(list.map((e) => [e.id, e.type, e.lot_no, e.entry_date || "", e.from_stage, e.to_stage, e.pcs, e.sqft, e.doc_no, e.note, (ps[e.entered_by] || {}).name || "", e.created_at, pack(Object.assign({}, e.type === "lot_edit" ? e.changes : e.type === "recipe" && e.load_cur !== undefined ? Object.assign(fullCells(e.after), { C1: e.lot_no }) : e.cells || e.data, e.nl_map ? { nl_map: e.nl_map } : {})), pack(e.before), e.process, e.base_version, e.load_cur !== undefined ? [e.base_lot, e.base_process, e.base_version, e.load_cur].join("|") : e.base_process ? e.base_lot + "|" + e.base_process : e.base_lot, enc(e.details)].map(q).join(","))).join("\r\n") + "\r\n";
+    // Excel's backup copy (app keeps the records): a recipe goes as the whole process ("loaded"), so Excel saves what the app has
+    // whatever version it holds; a chemical adjustment carries the phone's own lines, which Excel posts as they are (29-Nov-2026)
+    const full = (e) => !!mirror && e.type === "recipe" && e.after;
+    const secLines = (e, s) => { const p = (e.by_sec || []).find((x) => UP(x.s) === s), L = p ? p.lines : !e.by_sec && e.data && ((s === "CRUSTING" && e.data.crust === "1" && e.data.fin !== "1") || (s === "FINISHING" && e.data.fin === "1" && e.data.crust !== "1")) ? e.lines : null;
+      return (L || []).filter((x) => x && x.n && Number(x.q)).map((x) => String(x.n).replace(/~/g, "-") + "~~" + +Number(x.q).toFixed(4)).join("~^~"); };
+    const adjExtra = (e) => { if (!mirror || e.type !== "chem_adjust") return {}; const cl = secLines(e, "CRUSTING"), fl = secLines(e, "FINISHING"); return Object.assign(cl ? { cl } : {}, fl ? { fl } : {}); };
+    return [head.join(",")].concat(list.map((e) => [e.id, e.type, e.lot_no, e.entry_date || "", e.from_stage, e.to_stage, e.pcs, e.sqft, e.doc_no, e.note, (ps[e.entered_by] || {}).name || "", e.created_at, pack(Object.assign({}, e.type === "lot_edit" ? e.changes : e.type === "recipe" && (e.load_cur !== undefined || full(e)) ? Object.assign(fullCells(e.after), { C1: e.lot_no }) : e.cells || e.data, adjExtra(e), e.nl_map ? { nl_map: e.nl_map } : {})), pack(e.before), e.process, e.base_version, e.load_cur !== undefined ? [e.base_lot, e.base_process, e.base_version, e.load_cur].join("|") : full(e) ? [e.base_lot || e.lot_no, e.base_process || e.process, e.base_version || 0, e.base_version || 0].join("|") : e.base_process ? e.base_lot + "|" + e.base_process : e.base_lot, enc(e.details)].map(q).join(","))).join("\r\n") + "\r\n";
   }
   function showCsv(text) { $("#csvout").innerHTML = `<textarea class="copybox" id="csvbox" readonly aria-label="Entries for Excel">${esc(text)}</textarea>`; $("#csvbox").select(); }
   async function entryAction(e) {
