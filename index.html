@@ -5666,7 +5666,6 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     kv(L + 2, y, "Transporter ID", m.ewtid, 25); kv(R - 60, y, "Doc No.", m.lr, 15); y += 4.4; kv(L + 2, y, "Name", m.ewtname, 25); kv(R - 60, y, "Date", m.lrdate ? ewT(m.lrdate) : "", 15); y += 4;
     hl(y); y += 5; txt(L + 2, y, "5. Vehicle Details", { b: true, f: 8.5 }); y += 5;
     kv(L + 2, y, "Vehicle No.", m.ewveh || m.vehicle || v.vehicle, 25); kv(85, y, "From", m.ewfromplace, 12); kv(R - 60, y, "CEWB No.", "", 18); y += 4; hl(y);
-    txt(105, 286, "Copy drawn from the e-way bill details held in Tally. The official document is on the GST e-way bill portal.", { f: 6.5, a: "center" });
   }
   async function ewbPdf(t, btn) {
     const old = btn.textContent; btn.disabled = true; btn.textContent = "Making PDF";
