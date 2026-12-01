@@ -1479,6 +1479,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   // ---------------------------------------------------------------- lists
   // only finds items to look at; nothing closes until someone taps Close short
   const smallBal = (o) => o.status === "PART IN PRODUCTION" && o.left > 0 && (o.left <= 300 || o.left <= o.qty_sqft * 0.05);
+  const SET_PAGES_C = [["home", "Overview"], ["tally", "Tally"], ["company", "Company"], ["docs", "PDFs and files"], ["sync", "OneDrive and Excel"], ["look", "Display"], ["data", "Data and backup"]];
   const CHIPS = {
     today: [],
     dash: [],
@@ -1487,7 +1488,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     purchases: [["open", "Skins left"], ["over", "Over-given"], ["closed", "Closed"], ["pdash", "Purchase dashboard"], ["sled", "Supplier ledgers"], ["bills", "Tally bills"], ["ledger", "Skins ledger"], ["prep", "Purchase report"], ["all", "All"]],
     chemicals: [["stock", "In stock"], ["reorder", "Reorder"], ["bills", "Purchase bills"], ["count", "Stock audit"], ["cost", "Cost per lot"], ["names", "Names not found"], ["usage", "Usage by lot"], ["cleanup", "Cleanup"], ["neg", "Negative"], ["zero", "Zero"], ["all", "All"]],
     health: [],
-    settings: [],
+    settings: SET_PAGES_C,
     about: [],
     mach: [],
     calc: [],
@@ -1526,7 +1527,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     { id: "proc", label: "Processes", icon: MI.proc, items: [["lots|proc", "Process pages"], ["lots|noproc", "Lots needing a process"], ["lots|drafts", "Unsaved processes"], ["calc|", "Costing calculator"]] },
     { id: "chemicals", label: "Chemicals", items: chipItems("chemicals") },
     { id: "purchases", label: "Purchases", items: chipItems("purchases") },
-    { id: "settings", label: "Settings", icon: MI.set, items: [["settings|", "General"], ["@onedrive", "OneDrive"], ["health|", "Health check"], ["entries|pending", "Phone entries waiting"], ["entries|all", "All phone entries"], ["lots|guide", "Stages"], ["mach|", "Machinery rates"], ["@invset", "Tally names for invoices"], ["orders|tally", "Tally parties and items"]] },
+    { id: "settings", label: "Settings", icon: MI.set, items: [...chipItems("settings"), ["health|", "Health check"], ["entries|pending", "Phone entries waiting"], ["entries|all", "All phone entries"], ["lots|guide", "Stages"], ["mach|", "Machinery rates"]] },
     { id: "about", label: "About", icon: MI.about, tab: "about" },
   ];
   let menuOpenId = null, menuLast = null;
@@ -1577,8 +1578,8 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   }
   // pages of the app found by name in the search box ("machinery", "settings", "audit chemicals")
   const PAGE_WORDS = { "mach|": "machinery machine machines rates rate", "calc|": "costing calculator cost", "chemicals|count": "audit count counting physical", "chemicals|reorder": "order low minimum",
-    "chemicals|bills": "purchase bills tally", "purchases|bills": "wet blue bill bills tally purchase leather", "settings|": "general look theme dark backup restore tour phone folder options preferences", "health|": "problems errors integrity checks", "entries|pending": "phone excel sync waiting pending",
-    "entries|all": "phone history", "about|": "version update updates new", "today|": "home dashboard", "orders|inv": "invoice invoices billing", "@invnew": "invoice bill", "@invset": "tally ledger gst", "@transporters": "transporter transport vehicle lorry truck e-way eway", "@onedrive": "onedrive sync sign in cloud folder", "lots|guide": "stages stage",
+    "chemicals|bills": "purchase bills tally", "purchases|bills": "wet blue bill bills tally purchase leather", "settings|home": "settings general options preferences", "settings|tally": "tally company ledger ledgers voucher xml gst invoice number files folder", "settings|company": "company gstin address iec declaration logo name", "settings|docs": "pdf pdfs folder invoice save", "settings|sync": "onedrive sync sign in excel folder phone entries cloud", "settings|look": "look theme dark simple full tour display", "settings|data": "backup restore data", "health|": "problems errors integrity checks", "entries|pending": "phone excel sync waiting pending",
+    "entries|all": "phone history", "about|": "version update updates new", "today|": "home dashboard", "orders|inv": "invoice invoices billing", "@invnew": "invoice bill", "@transporters": "transporter transport vehicle lorry truck e-way eway", "@onedrive": "onedrive sync sign in cloud folder", "lots|guide": "stages stage",
     "lots|table": "table excel sheet tracker", "lots|proc": "recipes recipe", "orders|drep": "dispatch delivery deliveries", "purchases|ledger": "skins ledger", "lots|rework": "rework", "lots|drafts": "draft drafts", "orders|pled": "ledger ledgers party parties customer debtors receivable outstanding balance statement", "purchases|sled": "ledger ledgers party parties supplier creditors payable outstanding balance statement", "purchases|pdash": "purchase purchases dashboard bought" };
   let PAGES = null;
   function pageList() {
@@ -2217,13 +2218,13 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     return n ? `<div class="count"><span>${n} found</span></div>` + html : `<p class="empty">Nothing matches. Try fewer words.</p>`;
   }
   // set by stamp.py at every release
-  const APP_BUILD = { v: 222, at: "2026-12-01T11:45:00+05:30", notes: "All invoices now also lists the sales made directly in Tally (like 89) under \"Made in Tally, not in the app\". E-way bill portal page: value of goods is now the invoice total, transaction type reads Regular, and dates Tally never received show blank instead of 00/00/0. E-way bill in the GST portal format (with the portal's QR and barcode) is now page 2 of the invoice PDF, and Tally's own e-way sheet is page 3. Tally invoices printed from the app now match Tally's own print more closely: Dated in the top-right box (no e-way number there) and the PIN code after the address. New Dashboard page (Menu › Dashboard): output by week against a target, work in progress by stage, stuck lots, yield and a needs-action list. Fixed an app freeze after saving a recipe (tapping Save twice, or a slow save, left the screen stuck). Phone entries waiting: a device now remembers which entries Excel has already taken, so after a restart or a failed sync it no longer lists everything as waiting. Editing a recipe: every other section in Crusting and Finishing is tinted, so sections are easy to tell apart. E-way bill page in the invoice PDF (same as Tally prints) and an E-way bill PDF button on a Tally bill; Check for updates now always loads the newest files. Phone entries: Waiting for Excel now lists only what Excel has not taken yet; In Excel lists what it has. An entry Excel has already taken is never changed again: a new edit of a recipe, lot, PO or purchase is saved as a new entry, so it always reaches Excel (L542, L544, L548, L553 recipes and L557, L558 lot edits were lost this way). Chemicals: Read Tally stock now asks Excel on the PC to read Tally's stock at once. Excel's backup copy gets each recipe whole and each chemical adjustment with the phone's own quantities. Phone entries waiting now lists only entries Excel has not taken yet; finished ones show under Imported. One entry the app refused (an old recipe edit) no longer stops older entries from being closed into the base. On an invoice, Add other item (no lot) bills stock that is not a lot: pick the Tally item, type quantity, unit and rate; no delivery is recorded. An invoice already in Tally can now be edited in the app and sent to Tally as an update of the same voucher (Update Tally button on the invoice). No second voucher is made. An invoice already in Tally, changed in the app, can now be updated in Tally from the app (Update Tally now). A lot whose process page has no recipe can now start a new blank recipe (Process, Start a new recipe). Removing an item from a PO now reaches the Excel backup too. Delivered quantity shows exact pieces and sqft (327.5 stays 327.5). More skins than the lot: edit the lot, say they belong to another lot, or give a reason (adjustment ledger). Short count goes to a SHORT ADJUSTMENT line. Part-billed delivery shows hides left from the bills, not from sqft. Wet blue rate no longer 'missing' for a lot with a count correction. Recipe sections are saved with the rows; copying finishing keeps sections; recipes are checked in Health check." };
+  const APP_BUILD = { v: 223, at: "2026-12-01T15:30:00+05:30", notes: "Settings reorganised: an Overview, then one page each for Tally (company, ledgers, numbering, Tally files folder), Company, PDFs and files, OneDrive and Excel, Display, and Data and backup. All invoices now also lists the sales made directly in Tally (like 89) under \"Made in Tally, not in the app\". E-way bill portal page: value of goods is now the invoice total, transaction type reads Regular, and dates Tally never received show blank instead of 00/00/0. E-way bill in the GST portal format (with the portal's QR and barcode) is now page 2 of the invoice PDF, and Tally's own e-way sheet is page 3. Tally invoices printed from the app now match Tally's own print more closely: Dated in the top-right box (no e-way number there) and the PIN code after the address. New Dashboard page (Menu › Dashboard): output by week against a target, work in progress by stage, stuck lots, yield and a needs-action list. Fixed an app freeze after saving a recipe (tapping Save twice, or a slow save, left the screen stuck). Phone entries waiting: a device now remembers which entries Excel has already taken, so after a restart or a failed sync it no longer lists everything as waiting. Editing a recipe: every other section in Crusting and Finishing is tinted, so sections are easy to tell apart. E-way bill page in the invoice PDF (same as Tally prints) and an E-way bill PDF button on a Tally bill; Check for updates now always loads the newest files. Phone entries: Waiting for Excel now lists only what Excel has not taken yet; In Excel lists what it has. An entry Excel has already taken is never changed again: a new edit of a recipe, lot, PO or purchase is saved as a new entry, so it always reaches Excel (L542, L544, L548, L553 recipes and L557, L558 lot edits were lost this way). Chemicals: Read Tally stock now asks Excel on the PC to read Tally's stock at once. Excel's backup copy gets each recipe whole and each chemical adjustment with the phone's own quantities. Phone entries waiting now lists only entries Excel has not taken yet; finished ones show under Imported. One entry the app refused (an old recipe edit) no longer stops older entries from being closed into the base. On an invoice, Add other item (no lot) bills stock that is not a lot: pick the Tally item, type quantity, unit and rate; no delivery is recorded. An invoice already in Tally can now be edited in the app and sent to Tally as an update of the same voucher (Update Tally button on the invoice). No second voucher is made. An invoice already in Tally, changed in the app, can now be updated in Tally from the app (Update Tally now). A lot whose process page has no recipe can now start a new blank recipe (Process, Start a new recipe). Removing an item from a PO now reaches the Excel backup too. Delivered quantity shows exact pieces and sqft (327.5 stays 327.5). More skins than the lot: edit the lot, say they belong to another lot, or give a reason (adjustment ledger). Short count goes to a SHORT ADJUSTMENT line. Part-billed delivery shows hides left from the bills, not from sqft. Wet blue rate no longer 'missing' for a lot with a count correction. Recipe sections are saved with the rows; copying finishing keeps sections; recipes are checked in Health check." };
   const appVer = () => { const d = new Date(APP_BUILD.at); return `SSI Production ${window.SSI_STANDALONE ? "app" : "(Claude version)"} · Version ${APP_BUILD.v}` + (isNaN(d) ? "" : ` · released ${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}, ${d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST`); };
   window.__ssiVersion = () => appVer();
   // ================================================================ easier app (23-Nov-2026): simple mode, + Add, lot cards with QR, scanner, to-do
   const simple = () => { try { return localStorage.getItem("ssi-simple") === "1"; } catch (e) { return false; } };
   function setSimple(on) { try { localStorage.setItem("ssi-simple", on ? "1" : "0"); } catch (e) { /* private */ } document.body.classList.toggle("simple", on); if (on && !["today", "lots", "settings"].includes(tab)) { go("today"); return; } render(); showDetailKeep(); if (WIDE.matches) topNav(); }
-  const SIMPLE_MENU = [{ id: "today", label: "Today", tab: "today" }, { id: "lots", label: "Lots", items: [["lots|open", "Open lots"], ["lots|ready", "Ready to dispatch"]] }, { id: "settings", label: "Settings", icon: MI.set, items: [["settings|", "Simple or full app"]] }];
+  const SIMPLE_MENU = [{ id: "today", label: "Today", tab: "today" }, { id: "lots", label: "Lots", items: [["lots|open", "Open lots"], ["lots|ready", "Ready to dispatch"]] }, { id: "settings", label: "Settings", icon: MI.set, items: [["settings|look", "Simple or full app"]] }];
   const menuList = () => simple() ? SIMPLE_MENU : MENU;
   const lotUrl = (k) => { const base = (window.__ssiOD ? location.origin + location.pathname : "https://shadabahmed1001.github.io/ssi-app/"); return base + "#lot=" + encodeURIComponent(k); };
   const lotFromText = (t) => { t = String(t || "").trim(); let m = /[#?&]lot=([A-Za-z0-9-]+)/.exec(t); if (m) return UP(decodeURIComponent(m[1])); m = /^(L\d+[A-Z0-9]*)$/i.exec(t); return m ? UP(m[1]) : ""; };
@@ -2743,23 +2744,57 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     return entries.some((e) => String(e.created_at || "") > (lb || "") && (!e.entered_by || e.entered_by === uid));
   }
   // ---------------------------------------------------------------- settings and about
+  // ---------------------------------------------------------------- Settings: one hub, one page for each thing that is set up (1-Dec-2026)
+  const setKey = () => filter.settings || "home";
   function settingsView() {
-    const row = (attrs, t, sub) => `<button class="alert" ${attrs}><span>${t}${sub ? `<br><small class="note">${sub}</small>` : ""}</span><span aria-hidden="true">›</span></button>`;
-    const out0 = `<div class="group">General</div>
-      <div class="setlist">
-      <div class="alert" style="display:block"><b>Simple or full app</b><br><span class="lookpick" role="group" aria-label="Simple or full app"><button data-simple="1" aria-pressed="${simple()}">Simple (for the floor)</button><button data-simple="0" aria-pressed="${!simple()}">Full</button></span><br><small class="note">Simple shows only Today and the lots, with big buttons to move a lot on, record a delivery, take out chemicals, print or scan a lot card. Money, Tally, purchases and settings are hidden. Kept on this phone; switch back here any time.</small></div>${simple() ? "</div>" : ""}`; if (simple()) return out0; return out0 + `
+    const SIMPLE_LOOK_THEME = `      <div class="alert" style="display:block"><b>Simple or full app</b><br><span class="lookpick" role="group" aria-label="Simple or full app"><button data-simple="1" aria-pressed="${simple()}">Simple (for the floor)</button><button data-simple="0" aria-pressed="${!simple()}">Full</button></span><br><small class="note">Simple shows only Today and the lots, with big buttons to move a lot on, record a delivery, take out chemicals, print or scan a lot card. Money, Tally, purchases and settings are hidden. Kept on this phone; switch back here any time.</small></div>`+`
       <div class="alert" style="display:block"><b>Look</b><br><span class="lookpick" role="group" aria-label="Look"><button data-look="classic" aria-pressed="${document.documentElement.dataset.look === "cards" ? "false" : "true"}">Classic</button><button data-look="cards" aria-pressed="${document.documentElement.dataset.look === "cards" ? "true" : "false"}">Compact cards</button></span></div>
-      <div class="alert" style="display:block"><b>Theme</b><br><span class="lookpick" role="group" aria-label="Theme">${[["", "Auto"], ["light", "Light"], ["dark", "Dark"], ["leather", "Leather"], ["night", "Night"]].map(([v, t]) => `<button data-theme-set="${v}" aria-pressed="${lsGet("ssi-theme") === v}">${t}</button>`).join("")}</span><br><small class="note">Auto follows the phone's light or dark mode.</small></div>
-      <div class="alert" style="display:block"><b>Logo and name</b>
-        <div class="brandset"><img src="${esc(brandLogo())}" alt="Current logo"><span class="acts" style="margin:0"><button class="btn alt" data-logo-pick>Choose logo…</button>${lsGet("ssi-logo") ? `<button class="btn alt" data-logo-reset>Use SSI logo</button>` : ""}</span><input type="file" accept="image/*" id="logofile" hidden></div>
+      <div class="alert" style="display:block"><b>Theme</b><br><span class="lookpick" role="group" aria-label="Theme">${[["", "Auto"], ["light", "Light"], ["dark", "Dark"], ["leather", "Leather"], ["night", "Night"]].map(([v, t]) => `<button data-theme-set="${v}" aria-pressed="${lsGet("ssi-theme") === v}">${t}</button>`).join("")}</span><br><small class="note">Auto follows the phone's light or dark mode.</small></div>`;
+    const logoHtml = `        <div class="brandset"><img src="${esc(brandLogo())}" alt="Current logo"><span class="acts" style="margin:0"><button class="btn alt" data-logo-pick>Choose logo…</button>${lsGet("ssi-logo") ? `<button class="btn alt" data-logo-reset>Use SSI logo</button>` : ""}</span><input type="file" accept="image/*" id="logofile" hidden></div>
         <div class="brandset"><input type="text" id="brandnm" maxlength="40" value="${esc(brandName())}" aria-label="Name shown next to the logo"><button class="btn alt" data-name-save>Save name</button></div>
         <label class="note" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="logopdf" ${logoOnPdf() ? "checked" : ""}> Put the logo on PDFs made in the app</label>
-        <small class="note">Shown at the top of the app, in the menu and on the PDFs. Kept on this phone.</small></div>
-      ${row('data-tour-replay="1"', "App tour", "A short walk through the app's pages. Shown once when the app is first opened on a phone.")}
-      ${row('data-backup="1"', "Back up app data", "Saves the Excel data, all phone entries, invoices, audits, PDF records and settings on this phone as one file. Put it in OneDrive › SSI › Phone entries. " + (lastBackup() ? "Last backup: " + bkWhen(lastBackup()) + " (" + bkAgo(lastBackup()) + ")." : "No backup made on this phone yet."))}
-      ${row('data-restore="1"', "Restore from a backup", "After a reinstall or on a new phone: brings back the Excel data, entries, invoices and settings from a backup file" + (window.SSI_STANDALONE ? " or a OneDrive backup" : "") + ". Nothing is deleted.")}
-      </div>
-      ${canAdmin ? (recMode() ? `<div class="group">Data</div><p class="note" style="margin:0">The app keeps the records. Chemical stock and prices from Tally come in through Excel${(() => { const t = one("SELECT value FROM meta WHERE key='tally_merged_at'"); return t ? ", last on " + esc(fmtST(t)) : ""; })()}.</p>` : `<div class="group">Data</div><p class="note" style="margin:0">Data is from ${esc(data.asOf || "not loaded")}.</p><div class="acts"><button class="btn alt" data-new="update">Update from Excel</button></div>`) + recView() : ""}`;
+        <small class="note">Shown at the top of the app, in the menu and on the PDFs. Kept on this phone.</small></div>`;
+    const DATA_TAIL = canAdmin ? (recMode() ? `<div class="group">Data</div><p class="note" style="margin:0">The app keeps the records. Chemical stock and prices from Tally come in through Excel${(() => { const t = one("SELECT value FROM meta WHERE key='tally_merged_at'"); return t ? ", last on " + esc(fmtST(t)) : ""; })()}.</p>` : `<div class="group">Data</div><p class="note" style="margin:0">Data is from ${esc(data.asOf || "not loaded")}.</p><div class="acts"><button class="btn alt" data-new="update">Update from Excel</button></div>`) + recView() : "";
+    const k = setKey(), od = window.__ssiOD, row = (attrs, t, sub) => `<button class="alert" ${attrs}><span>${t}${sub ? `<br><small class="note">${sub}</small>` : ""}</span><span aria-hidden="true">›</span></button>`;
+    const val = (x) => x ? esc(x) : `<i class="note">not set</i>`;
+    const card = (label, value, attrs, btn) => `<div class="alert" style="display:block"><b>${label}</b><br><span>${value}</span>${attrs ? `<div class="acts" style="margin:6px 0 0"><button class="btn alt" ${attrs}>${btn || "Change"}</button></div>` : ""}</div>`;
+    const cfgv = () => (od && od.cfg ? od.cfg() : {}), St = () => (od && od.status ? od.status() : { text: "", tone: "", line: "", signedIn: false, name: "", excel: null });
+    const S = iset(), ocfg = cfgv(), stt = St(), tMeta = (() => { try { return trows("SELECT * FROM tally_meta").reduce((o, r) => (o[r.k] = r.v, o), {}); } catch (e) { return {}; } })();
+    const stripSl = (x) => String(x || "").replace(/^\/+|\/+$/g, "").replace(/\//g, " › ");
+    const tallyDir = stripSl(ocfg.tallyFolder || "SSI/Accountancy/tally data/SSI/XML DATA"), pdfDir = stripSl(ocfg.pdfFolder || ocfg.dataFolder), invDir = stripSl(ocfg.invoiceFolder) || pdfDir;
+    const waitInv = invLive().filter((v) => !v.tally_no && !isMark(v)).length;
+    const back = lastBackup() ? bkWhen(lastBackup()) + " (" + bkAgo(lastBackup()) + ")" : "none made on this phone yet";
+    const head = (t, sub) => `<div class="group">${t}</div>${sub ? `<p class="note" style="margin:0 0 6px">${sub}</p>` : ""}`;
+    if (k === "tally") return head("Tally", "Everything about how the app and Tally work together. The names here must be exactly as in Tally.") +
+      `<div class="setlist">` +
+      card("Connection", kv([["Company in Tally", val(S.company)], ["Tally files folder (Excel's XML DATA)", val(tallyDir)], ["Tally sales last read by Excel", tMeta.sales_at ? esc(fmtST(tMeta.sales_at)) : "not yet"], ["Invoices waiting to go to Tally", waitInv ? waitInv + ` (<a href="#" data-side="orders|inv">see them</a>)` : "none"]]), 'data-odpart="tally"', "Change the Tally files folder") +
+      card("Vouchers and ledgers", kv([["Sales voucher type", val(S.vtype)], ["Sales ledger", val(S.sales)], ["CGST / SGST / IGST ledgers", val([S.cgst, S.sgst, S.igst].filter(Boolean).join(" / "))], ["Freight / packing / sampling", val([S.freight, S.packing, S.sampling].filter(Boolean).join(" / "))], ["Round off ledger", val(S.round)], ["Godown", val(S.godown || "not used")], ["Unit of sqft", val(S.unit)]]), 'data-invset="1"', "Change ledger names") +
+      card("Invoice numbers and defaults", kv([["Invoice number pattern", val(S.vnoFmt)], ["Last number used", val(String(S.lastNo || ""))], ["Usual GST %", S.gst ? esc(String(S.gst)) + " %" : ""], ["Usual HSN", val(S.hsn)]]), 'data-invset="1"', "Change") +
+      row('data-side="orders|tally"', "Tally parties and items", "The customers and items the app knows from Tally.") + row('data-side="@transporters"', "Transporters", "IDs and vehicle numbers that fill in on an invoice.") + `</div>`;
+    if (k === "company") return head("Company", "Printed on invoices and e-way bills.") + `<div class="setlist">` +
+      card("Company details", kv([["Our GSTIN", val(S.gstin)], ["State", val(S.state)], ["Address", val(S.caddr)], ["IEC", val(S.iec)], ["E-mail", val(S.cemail)], ["Declaration", val(S.declare)], ["GST on freight and packing", S.taxExtras === "no" ? "No" : "Yes, at the goods' rate"]]), 'data-invco="1"', "Change company details") +
+      `<div class="alert" style="display:block"><b>Logo and name</b>` + logoHtml + `</div>`;
+    if (k === "docs") return head("PDFs and files", "Where every PDF and invoice is saved in OneDrive.") + `<div class="setlist">` +
+      card("Where PDFs are saved", kv([["PDF folder", val(pdfDir)], ["Invoice PDF folder", val(invDir) + (ocfg.invoiceFolder ? "" : ` <small class="note">(same as the PDF folder)</small>`)], ["PDF box", ocfg.pdfAuto === "off" ? "Off: a PDF goes straight to Share" : "On: preview, rename, save or share"], ["Logo on PDFs", logoOnPdf() ? "Yes" : "No"]]), 'data-odpart="docs"', "Change folders and PDF box") + `</div>`;
+    if (k === "sync") { const ex = stt.excel; return head("OneDrive and Excel", "How this phone reaches the Excel files and the other phones.") + `<div class="setlist">` +
+      card("Sign-in and syncing", kv([["Status", esc(stt.text || "")], ["Last sync", esc(stt.line || "")], ["Signed in as", val(stt.name)], ["Your name on entries", val(ocfg.userName)], ["Checks OneDrive every", esc(String(ocfg.syncMinutes || 2)) + " min"]]), 'data-odpart="account"', "Sign in, name, sync") +
+      card("Excel files", kv([["Folder", val(stripSl(ocfg.dataFolder))], ["Workbook", val(ocfg.xlsm)], ["Database", val(ocfg.db)], ["Phone entries folder", val(stripSl(ocfg.entriesFolder))]]), 'data-odpart="files"', "Change folders") +
+      card("Excel's automatic import", ex && ex.at ? (ex.on === false ? "Off" : "Every " + esc(String(ex.every)) + " min") + " · last look " + esc(fmtST(ex.at)) + (ex.imported ? " · imported " + esc(String(ex.imported)) : "") : "Excel has not reported yet.") +
+      `</div>` + (canAdmin ? recView() : ""); }
+    if (k === "look") return head("Display", "How the app looks on this phone.") + `<div class="setlist">` + SIMPLE_LOOK_THEME + `${row('data-tour-replay="1"', "App tour", "A short walk through the app's pages.")}</div>`;
+    if (k === "data") return head("Data and backup") + `<div class="setlist">` +
+      row('data-backup="1"', "Back up app data", "Saves the Excel data, phone entries, invoices, audits, PDF records and settings as one file. Last backup: " + back + ".") +
+      row('data-restore="1"', "Restore from a backup", "After a reinstall or on a new phone. Nothing is deleted.") + `</div>` + DATA_TAIL;
+    // overview: one card for each place, with where it stands now
+    const sec = (key, title, sum) => row(`data-side="settings|${key}"`, `<b>${title}</b>`, sum);
+    return head("Settings") + `<div class="setlist">` +
+      sec("tally", "Tally", esc(S.company || "Company not set") + " · files go to " + esc(tallyDir.split(" › ").slice(-2).join(" › ")) + (waitInv ? " · " + waitInv + " invoice" + (waitInv === 1 ? "" : "s") + " waiting" : "")) +
+      sec("company", "Company", esc(brandName()) + (S.gstin ? " · GSTIN " + esc(S.gstin) : "") + " · logo, address, declaration") +
+      sec("docs", "PDFs and files", "PDFs save to " + esc(pdfDir || "no folder set")) +
+      sec("sync", "OneDrive and Excel", esc(stt.text || "Not started") + (stt.name ? " · " + esc(stt.name) : "")) +
+      sec("look", "Display", (simple() ? "Simple" : "Full") + " app · " + esc(lsGet("ssi-theme") || "auto") + " theme") +
+      sec("data", "Data and backup", "Last backup: " + back) + `</div>` +
+      head("Tools") + `<div class="setlist">` + row('data-side="health|"', "Health check", "Looks for problems in the data.") + row('data-side="entries|pending"', "Phone entries", "What phones have sent and what Excel has taken.") + row('data-side="lots|guide"', "Stages", "The stages a lot moves through.") + row('data-side="mach|"', "Machinery rates", "Rate per machine and animal.") + row('data-side="about|"', "About and updates", "Version " + esc(appVer()) + ".") + `</div>`;
   }
   // who keeps the records: Excel (phones send entries, Excel imports them) or the app (records written by the app itself)
   function recView() {
@@ -5646,16 +5681,21 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   FORMS.quote = { get title() { return qEd && qEd.id ? "Edit " + qEd.no : "New quotation"; }, html: () => qForm() };
   FORMS.payment = { get title() { return payEd && payEd.id ? "Edit payment" : payEd && payEd.dir === "in" ? "Money coming in" : "Money going out"; }, html: () => payForm() };
   FORMS.invoice = { get title() { return inv && inv.id ? "Edit " + (inv.tally_no || inv.temp) : "New invoice"; }, html: () => invForm() };
-  FORMS.invset = { title: "Tally names for invoices", html: () => { const S = iset(), f = (k, lb) => `<label>${lb}<input id="is-${k}" value="${esc(S[k])}" autocomplete="off"></label>`;
+  FORMS.invset = { title: "Tally company, ledgers and numbering", html: () => { const S = iset(), f = (k, lb) => `<label>${lb}<input id="is-${k}" value="${esc(S[k])}" autocomplete="off"></label>`;
     const ps = Object.entries(S.parties);
     return `<form class="fm" id="fm-invset"><p class="note" style="margin:0">These must match the names in Tally exactly, or Tally refuses the import.</p>
-      <div class="two">${f("company", "Company name in Tally")}${f("vtype", "Sales voucher type")}${f("sales", "Sales ledger")}${f("cgst", "CGST ledger")}${f("sgst", "SGST ledger")}${f("igst", "IGST ledger")}${f("freight", "Freight ledger")}${f("packing", "Packing ledger")}${f("sampling", "Sampling ledger")}${f("discount", "Discount ledger (none in Tally yet)")}${f("vnoFmt", "Invoice no pattern ({n} = number)")}${f("lastNo", "Last invoice no used")}${f("round", "Round off ledger")}${f("godown", "Godown (blank if not used)")}${f("unit", "Unit of sqft in Tally")}${f("gst", "Usual GST %")}${f("hsn", "Usual HSN")}${f("gstin", "Our GSTIN")}
+      <div class="two"><h3 style="grid-column:1/-1;margin:0">Company and voucher</h3>${f("company", "Company name in Tally")}${f("vtype", "Sales voucher type")}${f("sales", "Sales ledger")}${f("godown", "Godown (blank if not used)")}${f("unit", "Unit of sqft in Tally")}
+      <h3 style="grid-column:1/-1;margin:8px 0 0">Tax and other ledgers</h3>${f("cgst", "CGST ledger")}${f("sgst", "SGST ledger")}${f("igst", "IGST ledger")}${f("freight", "Freight ledger")}${f("packing", "Packing ledger")}${f("sampling", "Sampling ledger")}${f("discount", "Discount ledger (none in Tally yet)")}${f("round", "Round off ledger")}
+      <h3 style="grid-column:1/-1;margin:8px 0 0">Invoice numbers and defaults</h3>${f("vnoFmt", "Invoice no pattern ({n} = number)")}${f("lastNo", "Last invoice no used")}${f("gst", "Usual GST %")}${f("hsn", "Usual HSN")}</div>
+      ${ps.length ? `<h3 style="margin:8px 0 0">Remembered parties</h3><div class="tbl"><table><thead><tr><th>Customer</th><th>Tally party</th><th>GSTIN</th><th>State</th></tr></thead><tbody>${ps.map(([c, p]) => `<tr><td>${esc(c)}</td><td>${esc(p.party)}</td><td>${esc(p.gstin)}</td><td>${esc(p.state)}</td></tr>`).join("")}</tbody></table></div><p class="note" style="margin:0">Change a party on its next invoice; it is remembered again when saved.</p>` : ""}
+      ${formEnd}</form>`; } };
+  FORMS.invco = { title: "Company details", html: () => { const S = iset(), f = (k, lb) => `<label>${lb}<input id="is-${k}" value="${esc(S[k])}" autocomplete="off"></label>`;
+    return `<form class="fm" id="fm-invco"><p class="note" style="margin:0">Printed on the invoice PDF and the e-way bill.</p>
+      <div class="two">${f("gstin", "Our GSTIN")}
       <label>Our state<select id="is-state">${STATES.map((s) => `<option${s === S.state ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-      <h3 style="grid-column:1/-1;margin:8px 0 0">On the invoice PDF</h3>
       <label>Our address<textarea id="is-caddr" rows="2">${esc(S.caddr)}</textarea></label>${f("iec", "IEC")}${f("cemail", "E-Mail")}
       <label style="grid-column:1/-1">Declaration<textarea id="is-declare" rows="2">${esc(S.declare)}</textarea></label>
       <label>GST on freight / packing<select id="is-taxExtras"><option value="yes"${S.taxExtras !== "no" ? " selected" : ""}>Yes, at the goods' rate</option><option value="no"${S.taxExtras === "no" ? " selected" : ""}>No</option></select></label></div>
-      ${ps.length ? `<h3 style="margin:8px 0 0">Remembered parties</h3><div class="tbl"><table><thead><tr><th>Customer</th><th>Tally party</th><th>GSTIN</th><th>State</th></tr></thead><tbody>${ps.map(([c, p]) => `<tr><td>${esc(c)}</td><td>${esc(p.party)}</td><td>${esc(p.gstin)}</td><td>${esc(p.state)}</td></tr>`).join("")}</tbody></table></div><p class="note" style="margin:0">Change a party on its next invoice; it is remembered again when saved.</p>` : ""}
       ${formEnd}</form>`; } };
   // ---- Transporters page: add, change, delete (25-Nov-2026)
   let trEd = null;
@@ -5689,11 +5729,11 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   }
   async function invSetSave(f, msg, btn) {
     const next = Object.assign({}, invSet);
-    ["company", "vtype", "sales", "cgst", "sgst", "igst", "freight", "packing", "sampling", "vnoFmt", "lastNo", "discount", "round", "godown", "unit", "hsn", "gstin", "state", "taxExtras", "caddr", "iec", "cemail", "declare"].forEach((k) => { next[k] = $("#is-" + k).value.trim(); });
-    next.gst = parseFloat($("#is-gst").value) || 0;
-    if (!next.company || !next.vtype || !next.sales) { msg.textContent = "Company, voucher type and sales ledger are needed."; return; }
+    ["company", "vtype", "sales", "cgst", "sgst", "igst", "freight", "packing", "sampling", "vnoFmt", "lastNo", "discount", "round", "godown", "unit", "hsn", "gstin", "state", "taxExtras", "caddr", "iec", "cemail", "declare"].forEach((k) => { const el = $("#is-" + k); if (el) next[k] = el.value.trim(); }); // the Tally form and the Company form each hold part of these
+    if ($("#is-gst")) next.gst = parseFloat($("#is-gst").value) || 0;
+    if ($("#is-company") && (!next.company || !next.vtype || !next.sales)) { msg.textContent = "Company, voucher type and sales ledger are needed."; return; }
     btn.disabled = true;
-    try { await store.doc("invset/main").set(next); invSet = next; closeForm("Tally names saved."); } catch (e) { btn.disabled = false; msg.textContent = saveError(e); }
+    try { await store.doc("invset/main").set(next); invSet = next; closeForm(f.id === "fm-invco" ? "Company details saved." : "Tally names saved."); } catch (e) { btn.disabled = false; msg.textContent = saveError(e); }
   }
   // ---- invoice PDF in Tally's "Tax Invoice" layout, from the app's own invoice
   const WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"], TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
@@ -6398,7 +6438,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     const msg = $("#fm-msg"), btn = f.querySelector("[type=submit]"), bad = (t) => { msg.textContent = t; };
     if (f.id === "fm-update") return runUpdate(f);
     if (f.id === "fm-invoice") return invSave(f, msg, btn);
-    if (f.id === "fm-invset") return invSetSave(f, msg, btn);
+    if (f.id === "fm-invset" || f.id === "fm-invco") return invSetSave(f, msg, btn);
     if (f.id === "fm-transporters") return trSave(f, msg, btn);
     if (f.id === "fm-invtally") return invTallySave(f, msg, btn);
     if (f.id === "fm-page") return submitPage(f, msg, btn);
@@ -7419,6 +7459,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
   $("#scrim").addEventListener("click", closeSide);
   const navClick = (e) => { if (!e.target.closest("[data-side]")) return; try { document.activeElement && document.activeElement.blur(); } catch (er) {} sideClick(e); };
   $("#topnav").addEventListener("click", navClick); $("#subnav").addEventListener("click", navClick);
+  $("#list").addEventListener("click", (e) => { if (e.target.closest("[data-side]")) { e.preventDefault(); navClick(e); } }); // Settings pages link to each other
   $("#side").addEventListener("click", (e) => sideClick(e));
   document.addEventListener("click", (e) => { const b = e.target.closest("[data-xseen]"); if (!b) return; try { localStorage.setItem("ssi-xseen", JSON.stringify(xSeenGet().concat([b.dataset.xseen]).slice(-400))); } catch (er) { /* private */ } render(); });
   // ---- type-to-search drop-downs (25-Nov-2026): every pick-from-a-list box opens a list under it that keeps only what matches the typing,
@@ -7652,6 +7693,8 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     if (e.target.closest("[data-invnew]")) { sel[tab] = null; stack = []; inv = invNew(); invShowAll = false; openForm("invoice:new"); return; }
     { const ma = e.target.closest("[data-menuact]"); if (ma) { menuAct(ma.dataset.menuact); return; } }
     if (e.target.closest("[data-invset]")) { sel[tab] = null; stack = []; openForm("invset:"); return; }
+    if (e.target.closest("[data-invco]")) { sel[tab] = null; stack = []; openForm("invco:"); return; }
+    { const op = e.target.closest("[data-odpart]"); if (op && window.__ssiOD && window.__ssiOD.settings) { window.__ssiOD.settings(op.dataset.odpart); return; } }
     if (e.target.closest("[data-invxmlall]")) { invExport(invLive().filter((v) => !v.tally_no && !isMark(v)), $("#invout")); return; }
     const nb = e.target.closest("[data-new]");
     if (nb) { sel[tab] = null; stack = []; if (tab === "today" && nb.dataset.new !== "new_lot") { const k = nb.dataset.new; filter.lots = filter.lots === "table" ? "open" : filter.lots; go("lots"); openForm(k); return; } openForm(nb.dataset.new); return; }

@@ -281,7 +281,9 @@
   }
   window.__ssiOD = {
     records,
-    settings: () => settings(),
+    settings: (part) => settings(typeof part === "string" ? part : undefined),
+    cfg: () => cfg(),
+    status: () => ({ text: lastSt.text, tone: lastSt.tone, line: lastLine(), signedIn: !!account, name: me.name || "", excel: meta.excelStatus || null }),
     ready: () => configured() && !!account && !needLogin,
     syncNow: async () => { await sync("restore"); while (syncing) await new Promise((r) => setTimeout(r, 300)); },
     // "Sync with Excel and Tally now": this phone's entries go up first, then excel-now.txt asks Excel to run its import at once (21-Nov-2026)
@@ -507,34 +509,34 @@
     bar.querySelector(".oda").onclick = (e) => { const a = e.target.dataset.act; if (a === "signin") signIn(); else if (a === "settings") settings(); else sync("button"); };
     bar.querySelector(".ods").onclick = settings;
   }
-  function settings() {
-    const c = cfg(), w = document.createElement("div"); w.className = "odset";
+  // settings(only): the whole form, or one part of it ("account", "files", "docs", "tally") when opened from the app's Settings pages (1-Dec-2026)
+  function settings(only) {
+    const c = cfg(), G = (g, h) => (!only || only === g ? h : ""), w = document.createElement("div"); w.className = "odset";
     const f = (k, label, hint) => `<label>${label}<input name="${k}" value="${String(c[k] || "").replace(/"/g, "&quot;")}"${hint ? ` placeholder="${hint}"` : ""}></label>`;
     const act = bar ? bar.querySelector(".oda").dataset.act : "";
-    w.innerHTML = `<form><span style="font-size:12px;color:var(--muted,#567)">${window.__ssiVersion ? window.__ssiVersion().replace(/</g, "&lt;") : ""}</span><strong>OneDrive</strong>
-      <div class="odst odbar ${lastSt.tone}" style="margin:0;padding:0;border:0"><span><span class="odt">${String(lastSt.text).replace(/</g, "&lt;")}</span><span class="odl">${lastLine().replace(/</g, "&lt;")}</span></span>${configured() ? `<button type="button" data-x="act">${act === "signin" ? "Sign in" : account ? "Sync now" : "Sign in"}</button>` : ""}</div>
-      ${account ? `<span>Signed in as ${(me.name || "").replace(/</g, "&lt;")}</span>` : ""}
-      ${f("userName", "Your name (shown on entries)")}
-      ${f("dataFolder", "Folder with the Excel workbook and database", "SSI/PRODUCTION/Leather/PROCESSES/2025-26")}
-      ${f("xlsm", "Workbook file name")}${f("db", "Database file name")}
-      ${f("entriesFolder", "Phone entries folder (the app puts entries here; Excel imports them on its own)", "SSI/PRODUCTION/Phone entries")}
-      ${f("pdfFolder", "PDF folder (every PDF made in the app is saved here)", c.dataFolder || "SSI/PRODUCTION/Leather/PROCESSES/2025-26")}
-      ${f("invoiceFolder", "Invoice PDF folder (empty = the PDF folder above)", "")}
-      ${f("tallyFolder", "Tally files folder (Excel's XML DATA; Excel sends files from here to Tally)", TALLY_DIR0)}
-      <label style="display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="pdfAutoOn" ${c.pdfAuto === "off" ? "" : "checked"} style="width:auto"> For PDFs, show the PDF box</label>
-      <span style="font-size:12px;color:var(--muted,#567);margin-top:-6px">Ticked: every PDF button opens a box where you can <b>Preview</b> the PDF without saving, change its name, save it to OneDrive, share or download it. Unticked: the PDF goes straight to Share, with no box and no preview.</span>
-      ${f("syncMinutes", "Check OneDrive every (minutes, while the app is open)", "2")}
-      ${(() => { const x = meta.excelStatus; if (!x || !x.at) return `<span style="font-size:12px;color:var(--muted,#567)">Excel's automatic import has not reported yet.</span>`;
+    w.innerHTML = `<form><span style="font-size:12px;color:var(--muted,#567)">${window.__ssiVersion ? window.__ssiVersion().replace(/</g, "&lt;") : ""}</span><strong>${({ files: "Excel files and phone entries", docs: "PDF folders", tally: "Tally files folder", account: "OneDrive sign-in" })[only] || "OneDrive"}</strong>
+      ${G("account", `<div class="odst odbar ${lastSt.tone}" style="margin:0;padding:0;border:0"><span><span class="odt">${String(lastSt.text).replace(/</g, "&lt;")}</span><span class="odl">${lastLine().replace(/</g, "&lt;")}</span></span>${configured() ? `<button type="button" data-x="act">${act === "signin" ? "Sign in" : account ? "Sync now" : "Sign in"}</button>` : ""}</div>`)}
+      ${G("account", account ? `<span>Signed in as ${(me.name || "").replace(/</g, "&lt;")}</span>` : "")}
+      ${G("account", f("userName", "Your name (shown on entries)"))}
+      ${G("files", f("dataFolder", "Folder with the Excel workbook and database", "SSI/PRODUCTION/Leather/PROCESSES/2025-26") + f("xlsm", "Workbook file name") + f("db", "Database file name"))}
+      ${G("files", f("entriesFolder", "Phone entries folder (the app puts entries here; Excel imports them on its own)", "SSI/PRODUCTION/Phone entries"))}
+      ${G("docs", f("pdfFolder", "PDF folder (every PDF made in the app is saved here)", c.dataFolder || "SSI/PRODUCTION/Leather/PROCESSES/2025-26") + f("invoiceFolder", "Invoice PDF folder (empty = the PDF folder above)", ""))}
+      ${G("tally", f("tallyFolder", "Tally files folder (Excel's XML DATA; Excel sends files from here to Tally)", TALLY_DIR0))}
+      ${G("docs", `<label style="display:flex;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="pdfAutoOn" ${c.pdfAuto === "off" ? "" : "checked"} style="width:auto"> For PDFs, show the PDF box</label>
+      <span style="font-size:12px;color:var(--muted,#567);margin-top:-6px">Ticked: every PDF button opens a box where you can <b>Preview</b> the PDF without saving, change its name, save it to OneDrive, share or download it. Unticked: the PDF goes straight to Share, with no box and no preview.</span>`)}
+      ${G("account", f("syncMinutes", "Check OneDrive every (minutes, while the app is open)", "2"))}
+      ${G("account", (() => { const x = meta.excelStatus; if (!x || !x.at) return `<span style="font-size:12px;color:var(--muted,#567)">Excel's automatic import has not reported yet.</span>`;
         const e = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-        return `<span style="font-size:12px;color:var(--muted,#567)">Excel automatic import: ${x.on === false ? "off" : "every " + e(x.every) + " min"} · last look ${e(hhmm(x.at))}${x.imported ? " · imported " + e(x.imported) : ""}${x.report ? "<br>" + e(x.report).replace(/\n/g, "<br>") : ""}</span>`; })()}
-      <details><summary>Advanced</summary>${f("clientId", "App (client) ID")}${f("authority", "Sign-in authority")}</details>
-      <span class="row2"><button type="button" data-x="upd">Check for updates</button>${account ? `<button type="button" data-x="out">Sign out</button>` : ""}<button type="button" data-x="cancel">Cancel</button><button type="submit">Save</button></span></form>`;
+        return `<span style="font-size:12px;color:var(--muted,#567)">Excel automatic import: ${x.on === false ? "off" : "every " + e(x.every) + " min"} · last look ${e(hhmm(x.at))}${x.imported ? " · imported " + e(x.imported) : ""}${x.report ? "<br>" + e(x.report).replace(/\n/g, "<br>") : ""}</span>`; })())}
+      ${G("account", `<details><summary>Advanced</summary>${f("clientId", "App (client) ID")}${f("authority", "Sign-in authority")}</details>`)}
+      <span class="row2">${G("account", `<button type="button" data-x="upd">Check for updates</button>${account ? `<button type="button" data-x="out">Sign out</button>` : ""}`)}<button type="button" data-x="cancel">Cancel</button><button type="submit">Save</button></span></form>`;
     document.body.appendChild(w);
     w.onclick = (e) => { const x = e.target.dataset && e.target.dataset.x; if (e.target === w || x === "cancel") w.remove(); if (x === "out") signOut(); if (x === "act") { if (account && !needLogin) sync("button"); else { w.remove(); signIn(); } } if (x === "upd" && window.__ssiCheckUpdate) { e.target.disabled = true; e.target.textContent = "Checking…"; window.__ssiCheckUpdate().then((r) => { e.target.textContent = r; }); } };
     w.querySelector("form").onsubmit = (e) => {
-      e.preventDefault(); const o = {};
+      e.preventDefault(); const o = only ? Object.assign({}, lsGet(LSK, {})) : {};
+      if (only) { new FormData(e.target).forEach((v, k) => { delete o[k]; }); if (e.target.pdfAutoOn) delete o.pdfAuto; } // a part of the form only changes its own settings
       new FormData(e.target).forEach((v, k) => { if (k === "pdfAutoOn") return; v = String(v).trim(); if (v !== String(CFG0[k] || "")) o[k] = v; });
-      if (!e.target.pdfAutoOn.checked) o.pdfAuto = "off";
+      if (e.target.pdfAutoOn && !e.target.pdfAutoOn.checked) o.pdfAuto = "off";
       const save = () => { lsSet(LSK, o); w.remove(); setMeta("dataTag", undefined).then(() => location.reload()); };
       const trim = (x) => String(x || "").replace(/^\/+|\/+$/g, "");
       // a new phone entries folder: check it is there and that Excel looks in it, or entries would wait unseen; a new PDF folder: check it is there
