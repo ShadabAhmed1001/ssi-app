@@ -1,5 +1,5 @@
 // Keeps the app's own files on the phone so it opens without internet. Data lives in IndexedDB, not here.
-const V = "ssi-41334027a3";
+const V = "ssi-16a6accfa8";
 const FILES = ["./", "index.html", "config.js", "onedrive.js", "msal-browser.min.js", "sql-asm.js", "xlsx.mini.min.js", "jspdf.umd.min.js", "jspdf.plugin.autotable.min.js", "pdf.min.js", "pdf.worker.min.js", "qrcode.min.js", "jsqr.min.js", "appdb.txt", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-180.png"];
 // every file is fetched fresh from the server (cache: "reload"): addAll() could take a stale copy from the browser's HTTP cache and a phone then stayed on the old version while saying it was up to date (29-Nov-2026)
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => Promise.all(FILES.map((f) => fetch(new Request(f, { cache: "reload" })).then((r) => { if (!r.ok) throw new Error(f + " " + r.status); return c.put(f, r); }))))); });
