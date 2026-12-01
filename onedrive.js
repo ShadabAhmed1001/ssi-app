@@ -168,6 +168,7 @@
 
   // ---------- Microsoft sign-in ----------
   const SCOPES = ["Files.ReadWrite", "User.Read"];
+  const INTERACT = /interaction_required|login_required|consent_required|no_tokens_found|monitor_window_timeout|invalid_grant|refresh_token_expired|AADSTS700084|AADSTS50173|AADSTS70008|token_expired/i;
   let msalApp = null, account = null;
   const configured = () => !!cfg().clientId && !!window.msal;
   async function initAuth() {
@@ -177,8 +178,21 @@
       cache: { cacheLocation: "localStorage" },
     });
     await msalApp.initialize();
-    const res = await msalApp.handleRedirectPromise().catch((e) => { setStatus("Sign-in failed: " + (e.errorMessage || e.message || e), "bad"); return null; });
+    const res = await msalApp.handleRedirectPromise().catch((e) => { if (INTERACT.test((e && e.errorCode || "") + (e && e.message || ""))) { needLogin = true; return null; } setStatus("Sign-in failed: " + (e.errorMessage || e.message || e), "bad"); return null; });
     account = (res && res.account) || msalApp.getAllAccounts()[0] || null;
+    // Microsoft ends a web app's sign-in after 24 hours (an SPA refresh token cannot be renewed past that). When the app opens and the
+    // silent renewal is refused, ask Microsoft once for a fresh token with no screen (prompt "none"): if the Microsoft session is still
+    // alive this signs back in by itself; if not, the normal "Sign in again" button shows. At most once every 30 minutes, so no loop.
+    if (account && !res) {
+      try { await msalApp.acquireTokenSilent({ scopes: SCOPES, account }); }
+      catch (e) {
+        if (INTERACT.test((e && e.errorCode || "") + (e && e.message || ""))) {
+          const last = Number(lsGet("ssi-od-quiet") || 0);
+          if (Date.now() - last > 30 * 6e4) { lsSet("ssi-od-quiet", Date.now()); try { await msalApp.acquireTokenRedirect({ scopes: SCOPES, account, prompt: "none" }); return; } catch (e2) { /* falls to sign-in button */ } }
+          needLogin = true;
+        }
+      }
+    }
     if (account) {
       const claims = account.idTokenClaims || {};
       me.id = "ms_" + (claims.oid || account.localAccountId || account.homeAccountId);
@@ -192,7 +206,7 @@
     if (!msalApp || !account) return null;
     try { return (await msalApp.acquireTokenSilent({ scopes: SCOPES, account })).accessToken; }
     catch (e) {
-      if (e && /interaction_required|login_required|consent_required|no_tokens_found|monitor_window_timeout/i.test((e.errorCode || "") + (e.message || ""))) { needLogin = true; return null; }
+      if (e && INTERACT.test((e.errorCode || "") + (e.message || ""))) { needLogin = true; return null; }
       throw e;
     }
   }
