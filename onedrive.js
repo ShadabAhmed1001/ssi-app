@@ -351,10 +351,8 @@
     try { if (meta.tlObj && H.tallyLedgers) H.tallyLedgers(meta.tlObj); } catch (e) { /* next sync */ }
     tsTag = ""; tlTag = "";
   }
-  ready.then(() => { let n = 0; const t = setInterval(async () => { const H = window.__ssiHooks; if (++n > 240) clearInterval(t); if (!H || !H.ready()) return; clearInterval(t);
-    try { if (H.tallyEmpty && H.tallyEmpty()) { if (meta.tjObj) await H.tallyJson(meta.tjObj); else await setMeta("tjTag", undefined); }
-      if (meta.tsObj && H.tallyEmpty && H.tallyEmpty("sales")) H.tallySales(meta.tsObj);
-      if (meta.tlObj && H.tallyLedgers) H.tallyLedgers(meta.tlObj); } catch (e) { /* next sync puts them back */ } }, 500); });
+  // (3-Dec-2026) the start-up re-apply of Tally's files was removed: it ran on the empty starting data before this phone's
+  // records had loaded and saved that as the phone's data. Tally's files are put back only after a real records base is in place.
   // ---------- sync ----------
   let syncing = false, again = false, kickT = null, lastErr = "";
   function kick(ms) { clearTimeout(kickT); kickT = setTimeout(() => sync("change"), ms == null ? 2500 : ms); }
@@ -407,11 +405,18 @@
       if (H && H.ready()) {
         try { await lightCheck(tok); } catch (e) { /* not there yet */ }
         const rec = await readRecords(tok), appMode = !!rec && rec.mode === "app";
-        if (appMode && rec.base && rec.base !== meta.baseName) {
+        if (appMode && rec.base && (rec.base !== meta.baseName || (H.baseBad && H.baseBad()))) {
           setStatus("Getting the app's records from OneDrive…", "");
-          const bi = await g("GET", itemUrl(app + "/base/" + rec.base), null, "", tok);
-          if (!bi) throw new Error("The records file " + rec.base + " is missing in OneDrive");
-          recLocal(true); await H.useBase(new Uint8Array(await (await download(bi, tok)).arrayBuffer())); await tallyBack(H);
+          // newest good base: the one records.json names, else the newest earlier one that has lots in it (3-Dec-2026)
+          const names = [rec.base].concat(((await listFolder(app + "/base", tok).catch(() => [])) || []).filter((it) => it.file && /^base-.*\.sqlite$/.test(it.name) && it.name !== rec.base).map((it) => it.name).sort().reverse());
+          let got = null, gotName = "";
+          for (const nm of names) { const bi = await g("GET", itemUrl(app + "/base/" + nm), null, "", tok).catch(() => null); if (!bi) continue;
+            const by = new Uint8Array(await (await download(bi, tok)).arrayBuffer()); if (H.bytesBad && H.bytesBad(by)) continue; got = by; gotName = nm; break; }
+          if (!got) throw new Error("No good records file found in OneDrive (" + rec.base + ")");
+          if (gotName !== rec.base) { await setMeta("recTag", undefined); const again = await readRecords(tok);
+            if (again && again.mode === "app") await g("PUT", itemUrl(app + "/records.json") + ":/content", JSON.stringify(Object.assign({}, again, { base: gotName, repaired_at: new Date().toISOString(), repaired_from: rec.base })), "application/json", tok);
+            await setMeta("recTag", undefined); }
+          recLocal(true); await H.useBase(got); await tallyBack(H); rec.base = gotName;
           await setMeta("baseName", rec.base); await setMeta("dataTag", undefined);
         } else if (!appMode && recIsOn()) { recLocal(false); await setMeta("baseName", undefined); await setMeta("dataTag", undefined); }
         // app keeps the records: Tally's figures come from Excel's small file app/tally-data.json; the workbook is never downloaded (22-Nov-2026)
@@ -433,7 +438,7 @@
         }
         }
         // 3b. app mode: once a day, close entries older than 3 days into a new base so phones replay less (at least 50)
-        if (appMode && H.compact && Date.now() - Date.parse(rec.compacted_at || rec.since || 0) > 864e5) {
+        if (appMode && H.compact && !(H.baseBad && H.baseBad()) && Date.now() - Date.parse(rec.compacted_at || rec.since || 0) > 864e5) {
           const r = H.compact(new Date(Date.now() - 3 * 864e5).toISOString(), 50);
           if (r) {
             const now = new Date().toISOString(), name = "base-" + now.replace(/[-:]/g, "").slice(0, 15) + ".sqlite";
