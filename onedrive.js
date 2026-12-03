@@ -15,18 +15,23 @@
 
   // ---------- local store ----------
   const DBN = "ssi-standalone", ST = "docs", META = "meta";
-  const idb = new Promise((ok, bad) => {
+  // Android Chrome can drop the phone's database connection while the app sits in the background ("connection lost",
+  // "the database connection is closing"); a save then failed with "Not saved. Check the connection". Now it opens again and retries (3-Dec-2026).
+  const openDb = () => new Promise((ok, bad) => {
     const r = indexedDB.open(DBN, 1);
     r.onupgradeneeded = () => { r.result.createObjectStore(ST); r.result.createObjectStore(META); };
-    r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error);
+    r.onsuccess = () => { const d = r.result; d.onclose = () => { idb = openDb(); }; d.onversionchange = () => { try { d.close(); } catch (e) { /* closed */ } idb = openDb(); }; ok(d); };
+    r.onerror = () => bad(r.error);
   });
+  let idb = openDb();
   const C = {}, subs = {};
   let meta = {};
   const ready = idb.then((d) => Promise.all([
     new Promise((ok) => { const t = d.transaction(ST).objectStore(ST).openCursor(); t.onsuccess = () => { const cur = t.result; if (!cur) return ok(); const [c, id] = String(cur.key).split("\u0001"); (C[c] = C[c] || {})[id] = cur.value; cur.continue(); }; t.onerror = () => ok(); }),
     new Promise((ok) => { const t = d.transaction(META).objectStore(META).openCursor(); t.onsuccess = () => { const cur = t.result; if (!cur) return ok(); meta[cur.key] = cur.value; cur.continue(); }; t.onerror = () => ok(); }),
   ]));
-  const put = (store, k, v) => idb.then((d) => new Promise((ok, bad) => { const tx = d.transaction(store, "readwrite"), s = tx.objectStore(store); v === undefined ? s.delete(k) : s.put(v, k); tx.oncomplete = ok; tx.onerror = () => bad(tx.error); }));
+  const put1 = (store, k, v) => idb.then((d) => new Promise((ok, bad) => { const tx = d.transaction(store, "readwrite"), s = tx.objectStore(store); v === undefined ? s.delete(k) : s.put(v, k); tx.oncomplete = ok; tx.onerror = () => bad(tx.error); tx.onabort = () => bad(tx.error || new Error("saving on the phone was stopped")); }));
+  const put = (store, k, v) => put1(store, k, v).catch((e) => { if (e && /quota/i.test(e.name + " " + e.message)) throw e; idb = openDb(); return put1(store, k, v); });
   const setMeta = (k, v) => { if (v === undefined) delete meta[k]; else meta[k] = v; return put(META, k, v); };
   const col = (c) => (C[c] = C[c] || {});
   const snap = (c) => ({ docs: Object.keys(col(c)).map((id) => ({ id, data: () => col(c)[id] })), metadata: { fromCache: false } });
@@ -334,10 +339,22 @@
     const H = window.__ssiHooks; if (!H || !H.ready() || !H.tallySales) return;
     const app = cfg().entriesFolder + "/app", rd = async (it) => JSON.parse((await (await download(it, tok)).text()).replace(/^\uFEFF/, ""));
     const [ts, dn, tl] = await Promise.all([g("GET", itemUrl(app + "/tally-sales.json"), null, "", tok).catch(() => null), g("GET", itemUrl(app + "/excel-now-done.json"), null, "", tok).catch(() => null), H.tallyLedgers ? g("GET", itemUrl(app + "/tally-ledgers.json"), null, "", tok).catch(() => null) : null]);
-    if (ts && ts.eTag !== tsTag) { H.tallySales(await rd(ts)); tsTag = ts.eTag; }
-    if (tl && tl.eTag !== tlTag) { try { H.tallyLedgers(await rd(tl)); tlTag = tl.eTag; } catch (e) { /* next time */ } } // party ledgers (22-Nov-2026)
+    if (ts && ts.eTag !== tsTag) { const o = await rd(ts); H.tallySales(o); tsTag = ts.eTag; setMeta("tsObj", o).catch(() => {}); }
+    if (tl && tl.eTag !== tlTag) { try { const o = await rd(tl); H.tallyLedgers(o); tlTag = tl.eTag; setMeta("tlObj", o).catch(() => {}); } catch (e) { /* next time */ } } // party ledgers (22-Nov-2026)
     if (dn && dn.eTag !== doneTag) { const o = await rd(dn); doneTag = dn.eTag; if (H.excelDone) H.excelDone(o); if (askedAt && new Date(String(o.at).replace(" ", "T")) >= new Date(new Date(askedAt).getTime() - 60000)) lightDone = true; }
   }
+  // a new records base (from another phone's daily tidy-up) may not carry Tally's tables: put back the last Tally files this phone read,
+  // and read tally-data.json again next time. Also at start, so Sales and reports work with no internet (3-Dec-2026).
+  async function tallyBack(H) {
+    try { if (meta.tjObj) await H.tallyJson(meta.tjObj); else await setMeta("tjTag", undefined); } catch (e) { await setMeta("tjTag", undefined); }
+    try { if (meta.tsObj) H.tallySales(meta.tsObj); } catch (e) { /* next sync */ }
+    try { if (meta.tlObj && H.tallyLedgers) H.tallyLedgers(meta.tlObj); } catch (e) { /* next sync */ }
+    tsTag = ""; tlTag = "";
+  }
+  ready.then(() => { let n = 0; const t = setInterval(async () => { const H = window.__ssiHooks; if (++n > 240) clearInterval(t); if (!H || !H.ready()) return; clearInterval(t);
+    try { if (H.tallyEmpty && H.tallyEmpty()) { if (meta.tjObj) await H.tallyJson(meta.tjObj); else await setMeta("tjTag", undefined); }
+      if (meta.tsObj && H.tallyEmpty && H.tallyEmpty("sales")) H.tallySales(meta.tsObj);
+      if (meta.tlObj && H.tallyLedgers) H.tallyLedgers(meta.tlObj); } catch (e) { /* next sync puts them back */ } }, 500); });
   // ---------- sync ----------
   let syncing = false, again = false, kickT = null, lastErr = "";
   function kick(ms) { clearTimeout(kickT); kickT = setTimeout(() => sync("change"), ms == null ? 2500 : ms); }
@@ -394,7 +411,7 @@
           setStatus("Getting the app's records from OneDrive…", "");
           const bi = await g("GET", itemUrl(app + "/base/" + rec.base), null, "", tok);
           if (!bi) throw new Error("The records file " + rec.base + " is missing in OneDrive");
-          recLocal(true); await H.useBase(new Uint8Array(await (await download(bi, tok)).arrayBuffer()));
+          recLocal(true); await H.useBase(new Uint8Array(await (await download(bi, tok)).arrayBuffer())); await tallyBack(H);
           await setMeta("baseName", rec.base); await setMeta("dataTag", undefined);
         } else if (!appMode && recIsOn()) { recLocal(false); await setMeta("baseName", undefined); await setMeta("dataTag", undefined); }
         // app keeps the records: Tally's figures come from Excel's small file app/tally-data.json; the workbook is never downloaded (22-Nov-2026)
@@ -402,7 +419,7 @@
         if (tj) {
           if (tj.eTag !== meta.tjTag) { setStatus("Reading Tally stock and prices…", "");
             const o = JSON.parse((await (await download(tj, tok)).text()).replace(/^\uFEFF/, ""));
-            const summary = await H.tallyJson(o); await setMeta("tjTag", tj.eTag); await setMeta("dataAt", new Date().toISOString()); await setMeta("dataSummary", summary); }
+            const summary = await H.tallyJson(o); await setMeta("tjTag", tj.eTag); await setMeta("tjObj", o); await setMeta("dataAt", new Date().toISOString()); await setMeta("dataSummary", summary); }
         } else {
         const [xi, di] = await Promise.all([g("GET", itemUrl(c.dataFolder + "/" + c.xlsm), null, "", tok), g("GET", itemUrl(c.dataFolder + "/" + c.db), null, "", tok)]);
         if (!xi || !di) setStatus("Excel files not found in OneDrive/" + c.dataFolder, "bad");
@@ -424,7 +441,7 @@
             await setMeta("recTag", undefined); const again = await readRecords(tok);
             if (again && again.mode === "app" && again.base === rec.base) {
               await g("PUT", itemUrl(app + "/records.json") + ":/content", JSON.stringify(Object.assign({}, again, { base: name, compacted_at: now, compacted_by: me.name || me.id, folded: (again.folded || 0) + r.n })), "application/json", tok);
-              await setMeta("recTag", undefined); await setMeta("baseName", name); await H.useBase(r.bytes);
+              await setMeta("recTag", undefined); await setMeta("baseName", name); await H.useBase(r.bytes); await tallyBack(H);
               // keep the last three bases in OneDrive
               const olds = (await listFolder(app + "/base", tok)).filter((it) => it.file && /^base-.*\.sqlite$/.test(it.name)).sort((x, y) => y.name.localeCompare(x.name));
               for (const it of olds.slice(3)) await g("DELETE", itemUrl(app + "/base/" + it.name), null, "", tok);
