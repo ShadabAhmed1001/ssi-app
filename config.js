@@ -6,5 +6,6 @@ window.SSI_CONFIG = {
   dataFolder: "SSI/PRODUCTION/Leather/PROCESSES/2025-26",
   xlsm: "Production 2026-27 V16.xlsm",
   db: "production2025-27 V16.db",
+  lockHash: "pbkdf2$600000$IRGbyppqNntqpXgkl5IslQ==$LzQSdI/7l3GkD2+QbWGHZIPuQrWbon52o4g5IN2nxoA=",   // app password code (3-Dec-2026); the password itself is not stored anywhere
   entriesFolder: "SSI/PRODUCTION/Phone entries",
 };
