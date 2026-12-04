@@ -79,7 +79,8 @@ foreach (ssi_styles_under($ssiCategoryDir, 0) as $ssiSt) {
 shuffle($ssiMore);
 $ssiMore = array_slice($ssiMore, 0, 12);
 
-$ssiTitle   = 'Style ' . $ssiStyle . ' - ' . $ssiRangeName;
+$ssiStyleName = preg_match('/\d/', $ssiStyle) ? 'Style ' . $ssiStyle : ssi_style_label($ssiStyle);
+$ssiTitle   = $ssiStyleName . ' - ' . $ssiRangeName;
 $ssiSubject = 'Enquiry: style ' . $ssiStyle . ' (' . $ssiRangeName . ')';
 $ssiWa      = 'https://wa.me/919883464856?text=' . rawurlencode('Hello S S International, I am interested in style ' . $ssiStyle . ' (' . $ssiRangeName . ').');
 $ssiDesc    = $ssiIsLeather
@@ -208,12 +209,12 @@ define('INCLUDED', true);
         <div class="col-lg-5">
           <div class="ssi-info">
             <div class="ssi-eyebrow"><?= $h($ssiGroup[0]) ?> &middot; <?= $h($ssiRangeName) ?></div>
-            <h1>Style <?= $h($ssiStyle) ?></h1>
+            <h1><?= $h($ssiStyleName) ?></h1>
             <p class="lead-text"><?= $h($ssiDesc) ?></p>
 
             <ul class="ssi-facts">
               <li><strong>Style code</strong><span><?= $h($ssiStyle) ?></span></li>
-              <li><strong>Range</strong><span><?= $h($ssiTypeWord) ?></span></li>
+              <?php if (!$ssiIsLeather): ?><li><strong>Range</strong><span><?= $h($ssiTypeWord) ?></span></li><?php endif; ?>
               <li><strong>Made in</strong><span>Kolkata, India</span></li>
               <?php if ($ssiIsLeather): ?>
               <li><strong>Tannage</strong><span><?= $h($ssiGroup[0]) ?></span></li>
@@ -281,7 +282,7 @@ define('INCLUDED', true);
 <script src="assets/vendor/owl.carousel/owl.carousel.min.js"></script>
 <script src="assets/vendor/aos/aos.js"></script>
 <script src="assets/js/main.js"></script>
-<script src="assets/js/ssi.js?v=1"></script>
+<script src="assets/js/ssi.js?v=2"></script>
 <script>
 $(function () {
   // Gallery: arrows, thumbnails and keyboard switch the main photo.

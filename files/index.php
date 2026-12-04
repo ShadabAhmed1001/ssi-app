@@ -101,7 +101,7 @@ include_once 'footer.php';
 <script src="assets/vendor/owl.carousel/owl.carousel.min.js" defer></script>
 <script src="assets/vendor/aos/aos.js" defer></script>
 <script src="assets/js/main.js" defer></script>
-<script src="assets/js/ssi.js?v=1" defer></script>
+<script src="assets/js/ssi.js?v=2" defer></script>
 
 
 </body>

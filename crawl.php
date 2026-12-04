@@ -50,6 +50,18 @@ foreach ($imgs as $u => $from) {
     foreach ($http_response_header ?? [] as $h) if (preg_match('#^HTTP/\S+ (\d+)#', $h, $m)) $code = (int)$m[1];
     if ($code !== 200) { $bad++; if ($bad <= 40) $problems[] = "ASSET $code $u (on $from)"; }
 }
+[$sc, , $sx] = get($base . 'sitemap.xml', $ctx);
+preg_match_all('#<loc>([^<]+)</loc>#', $sx, $lm);
+$smBad = 0; $smLeather = 0;
+foreach ($lm[1] as $loc) {
+    $u = str_replace('https://s-s-international.com/', $base, html_entity_decode($loc));
+    if (strpos($u, 'Leather') !== false) $smLeather++;
+    if (strpos($u, 'displayImage.php') === false) continue;
+    [$c2, $l2, $b2] = get($u, $ctx);
+    $h = preg_match('#<h1[^>]*>(.*?)</h1>#s', $b2, $m2) ? trim(strip_tags($m2[1])) : '';
+    if ($c2 !== 200 || stripos($h, 'Products') !== false) { $smBad++; if ($smBad <= 10) $problems[] = "SITEMAP URL BAD $c2 $l2 $u"; }
+}
+echo "Sitemap: HTTP $sc, " . count($lm[1]) . " URLs ($smLeather leather), bad style URLs: $smBad\n";
 echo "Pages fetched: $pages, style pages: $styles, assets checked: $checked, bad assets: $bad\n";
 foreach (array_unique($problems) as $p) echo $p . "\n";
 echo "DONE " . date('c') . "\n";

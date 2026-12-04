@@ -27,7 +27,7 @@ if (!defined('INCLUDED')) {
   
   <!-- Template Main CSS File -->
   <link href="assets/css/style.css?v=2" rel="stylesheet">
-  <link href="assets/css/ssi.css?v=1" rel="stylesheet">
+  <link href="assets/css/ssi.css?v=2" rel="stylesheet">
 <script src="https://www.google.com/recaptcha/api.js" async defer></script>
 
 

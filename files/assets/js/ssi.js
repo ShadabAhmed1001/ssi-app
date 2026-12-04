@@ -34,6 +34,27 @@
       }
     });
 
+    // After a request is sent, the form script clears every field, hidden ones too,
+    // and the reCAPTCHA answer can be used only once: put both back for a second request.
+    var keep = {};
+    $form.find('input[type="hidden"]').each(function () { keep[this.name] = this.value; });
+    $(document).ajaxComplete(function (e, xhr, settings) {
+      if (!settings || settings.url !== $form.attr('action')) { return; }
+      $.each(keep, function (name, val) {
+        var $i = $form.find('input[type="hidden"][name="' + name + '"]');
+        if (!$i.val()) { $i.val(val); }
+      });
+      if (window.grecaptcha && typeof window.grecaptcha.reset === 'function') {
+        try { window.grecaptcha.reset(); } catch (err) {}
+      }
+    });
+
+    // Menu: highlight Products on product and style pages.
+    if (/\/(products|displayImage)\.php$/.test(location.pathname)) {
+      $('.nav-menu > ul > li, .mobile-nav > ul > li').removeClass('active');
+      $('.nav-menu a[href^="products.php?category=products"], .mobile-nav a[href^="products.php?category=products"]').first().parent('li').addClass('active');
+    }
+
     // Map: load Google Maps only when asked.
     $('.ssi-map button').on('click', function () {
       var $m = $(this).closest('.ssi-map');

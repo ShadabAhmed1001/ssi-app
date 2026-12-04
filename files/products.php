@@ -140,6 +140,6 @@ $ssiWa = ssi_whatsapp_url('Hello S S International, I am interested in your ' . 
 <script src="assets/vendor/owl.carousel/owl.carousel.min.js"></script>
 <script src="assets/vendor/aos/aos.js"></script>
 <script src="assets/js/main.js"></script>
-<script src="assets/js/ssi.js"></script>
+<script src="assets/js/ssi.js?v=2"></script>
 </body>
 </html>

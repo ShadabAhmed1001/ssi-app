@@ -158,3 +158,5 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* ---------- Style page extras ---------- */
 .ssi-custom-note { background: var(--ssi-cream); border-left: 3px solid var(--ssi-cognac); padding: 12px 14px; font-size: 14px; margin: 0 0 20px; }
 .about .ssi-about-title { font-size: 30px; font-weight: 700; color: var(--ssi-espresso); text-transform: uppercase; margin-bottom: 16px; }
+@media (max-width: 380px) { .contact .ssi-quote { padding: 16px; } .contact .ssi-quote .g-recaptcha { transform: scale(.86); transform-origin: 0 0; margin-bottom: 4px; } }
+.ssi-range-card .ssi-range-body p { min-height: 2.9em; }
