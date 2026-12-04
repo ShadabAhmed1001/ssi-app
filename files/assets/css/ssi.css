@@ -1,0 +1,160 @@
+/* S S International: brand layer on top of the Knight template (style.css).
+   Colours: cognac #9a5b2e (actions), espresso #2b1d14 (dark), cream #f7f2ea (soft sections). */
+:root {
+  --ssi-cognac: #9a5b2e;
+  --ssi-cognac-dark: #7d4824;
+  --ssi-espresso: #2b1d14;
+  --ssi-cream: #f7f2ea;
+  --ssi-line: #e8dfd3;
+  --ssi-text: #4a4038;
+  --ssi-muted: #7a6e64;
+}
+
+body { color: var(--ssi-text); }
+.section-bg { background-color: var(--ssi-cream); }
+.section-title h2 { color: var(--ssi-espresso); }
+.section-title p { color: var(--ssi-muted); max-width: 720px; margin-left: auto; margin-right: auto; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid #d9a066; outline-offset: 2px;
+}
+.skip-link { position: absolute; left: -9999px; top: 0; z-index: 10000; background: #fff; color: var(--ssi-espresso); padding: 10px 16px; }
+.skip-link:focus { left: 10px; top: 10px; }
+
+/* ---------- Buttons ---------- */
+.ssi-button { display: inline-block; font-family: "Montserrat", sans-serif; font-weight: 600; font-size: 14px; letter-spacing: .5px;
+  text-transform: uppercase; padding: 14px 28px; border-radius: 3px; border: 2px solid var(--ssi-cognac); transition: .25s; }
+.ssi-button-solid { background: var(--ssi-cognac); color: #fff; }
+.ssi-button-solid:hover { background: var(--ssi-cognac-dark); border-color: var(--ssi-cognac-dark); color: #fff; }
+.ssi-button-ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.7); }
+.ssi-button-ghost:hover { background: #fff; color: var(--ssi-espresso); border-color: #fff; }
+.ssi-button-outline { background: #fff; color: var(--ssi-cognac); }
+.ssi-button-outline:hover { background: var(--ssi-cognac); color: #fff; }
+
+/* ---------- Header: quote button ---------- */
+.nav-menu .ssi-nav-cta a { background: var(--ssi-cognac); color: #fff !important; border-radius: 3px; padding: 10px 18px !important; margin-left: 10px; }
+.nav-menu .ssi-nav-cta a:hover { background: var(--ssi-cognac-dark); }
+.mobile-nav .ssi-nav-cta a { color: var(--ssi-cognac) !important; font-weight: 700; }
+
+/* ---------- Hero ---------- */
+#hero.ssi-hero { height: auto; min-height: 88vh; background: linear-gradient(135deg, rgba(43,29,20,.94) 0%, rgba(74,46,28,.9) 55%, rgba(154,91,46,.85) 100%), url("../img/hero-bg.png"); }
+#hero.ssi-hero .hero-container { position: relative; min-height: 88vh; padding: 60px 15px; }
+#hero.ssi-hero .ssi-hero-kicker { font-family: "Montserrat", sans-serif; color: #e6c7a5; letter-spacing: 2px; text-transform: uppercase; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
+#hero.ssi-hero h1 { max-width: 900px; font-weight: 600; font-size: 46px; line-height: 1.2; margin-bottom: 20px; }
+#hero.ssi-hero h2 { color: #eadccd; text-transform: none; font-size: 18px; line-height: 1.6; max-width: 720px; margin-bottom: 30px; }
+#hero.ssi-hero .ssi-hero-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+#hero.ssi-hero .ssi-hero-note { color: #cdb8a3; font-size: 14px; margin-top: 22px; }
+#hero.ssi-hero .ssi-hero-note a { color: #fff; text-decoration: underline; }
+@media (max-width: 768px) {
+  #hero.ssi-hero, #hero.ssi-hero .hero-container { min-height: 0; }
+  #hero.ssi-hero .hero-container { padding: 40px 15px 50px; }
+  #hero.ssi-hero h1 { font-size: 30px; }
+  #hero.ssi-hero h2 { font-size: 16px; }
+  #hero.ssi-hero .hero-logo img { height: 60px !important; }
+}
+
+/* ---------- Facts strip ---------- */
+.ssi-facts-strip { background: var(--ssi-espresso); color: #eadccd; padding: 34px 0; }
+.ssi-facts-strip .ssi-fact { text-align: center; padding: 10px 12px; }
+.ssi-facts-strip .ssi-fact strong { display: block; font-family: "Montserrat", sans-serif; font-size: 26px; font-weight: 700; color: #fff; line-height: 1.2; }
+.ssi-facts-strip .ssi-fact span { font-size: 14px; }
+@media (min-width: 768px) { .ssi-facts-strip .ssi-fact + .ssi-fact { border-left: 1px solid rgba(255,255,255,.12); } }
+
+/* ---------- Range cards ---------- */
+.ssi-range-card { display: block; position: relative; overflow: hidden; border-radius: 4px; margin-bottom: 24px; background: #fff; border: 1px solid var(--ssi-line); color: var(--ssi-espresso); transition: .25s; }
+.ssi-range-card:hover { border-color: var(--ssi-cognac); box-shadow: 0 10px 24px rgba(43,29,20,.12); color: var(--ssi-espresso); transform: translateY(-2px); }
+.ssi-range-card .ssi-range-img { aspect-ratio: 4 / 3; background: var(--ssi-cream); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ssi-range-card .ssi-range-img img { width: 100%; height: 100%; object-fit: cover; }
+.ssi-range-card .ssi-range-body { padding: 16px 18px 18px; }
+.ssi-range-card h3 { font-size: 18px; font-weight: 700; margin: 0 0 4px; }
+.ssi-range-card p { font-size: 14px; color: var(--ssi-muted); margin: 0; }
+.ssi-range-card .ssi-range-more { display: inline-block; margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--ssi-cognac); font-family: "Montserrat", sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+
+/* ---------- Order steps ---------- */
+.ssi-steps { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+.ssi-steps .ssi-step { position: relative; background: #fff; border: 1px solid var(--ssi-line); border-radius: 4px; padding: 22px 20px 20px 20px; height: 100%; }
+.ssi-steps .ssi-step-no { display: inline-flex; width: 34px; height: 34px; border-radius: 50%; background: var(--ssi-cognac); color: #fff; font-weight: 700; align-items: center; justify-content: center; font-family: "Montserrat", sans-serif; margin-bottom: 12px; }
+.ssi-steps h3 { font-size: 17px; font-weight: 700; color: var(--ssi-espresso); margin-bottom: 6px; }
+.ssi-steps p { font-size: 14px; margin: 0; color: var(--ssi-text); }
+.ssi-steps .col-md-4 { margin-bottom: 24px; }
+
+/* ---------- About ---------- */
+.about .ssi-about-points { list-style: none; padding: 0; margin: 20px 0 0; }
+.about .ssi-about-points li { display: flex; gap: 10px; padding-bottom: 14px; }
+.about .ssi-about-points i { font-size: 22px; color: var(--ssi-cognac); flex: 0 0 auto; padding-top: 1px; }
+.about .ssi-about-points strong { color: var(--ssi-espresso); }
+.about .image { padding: 0; box-shadow: none; border-radius: 4px; overflow: hidden; }
+
+/* ---------- Downloads ---------- */
+.ssi-downloads .ssi-dl { display: flex; flex-direction: column; height: 100%; background: #fff; border: 1px solid var(--ssi-line); border-radius: 4px; overflow: hidden; color: var(--ssi-espresso); transition: .25s; }
+.ssi-downloads .ssi-dl:hover { border-color: var(--ssi-cognac); box-shadow: 0 8px 20px rgba(43,29,20,.1); color: var(--ssi-espresso); }
+.ssi-downloads .ssi-dl-img { aspect-ratio: 3 / 4; overflow: hidden; background: var(--ssi-cream); }
+.ssi-downloads .ssi-dl-img img { width: 100%; height: 100%; object-fit: cover; }
+.ssi-downloads .ssi-dl-body { padding: 12px 14px 14px; }
+.ssi-downloads .ssi-dl h3 { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+.ssi-downloads .ssi-dl span { font-size: 13px; color: var(--ssi-cognac); font-weight: 600; }
+.ssi-downloads .col-6 { margin-bottom: 24px; }
+
+/* ---------- Contact / quote form ---------- */
+.contact .ssi-quote { background: #fff; border-radius: 5px; padding: 24px; }
+.contact .ssi-quote label { display: block; font-size: 13px; font-weight: 600; color: var(--ssi-espresso); margin-bottom: 4px; font-family: "Montserrat", sans-serif; }
+.contact .ssi-quote label .ssi-opt { font-weight: 400; color: var(--ssi-muted); }
+.contact .ssi-quote .form-control { border-radius: 3px; border-color: #d8cfc4; font-size: 14px; }
+.contact .ssi-quote .form-control:focus { border-color: var(--ssi-cognac); box-shadow: 0 0 0 .15rem rgba(154,91,46,.2); }
+.contact .ssi-quote select.form-control { height: 44px; }
+.contact .ssi-quote .ssi-submit { width: 100%; background: var(--ssi-cognac); border: 0; color: #fff; padding: 14px; font-family: "Montserrat", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; border-radius: 3px; }
+.contact .ssi-quote .ssi-submit:hover { background: var(--ssi-cognac-dark); }
+.contact .ssi-quote .g-recaptcha { margin: 6px 0 14px; }
+.contact .ssi-quote .ssi-privacy { font-size: 12px; color: var(--ssi-muted); margin-top: 10px; text-align: center; }
+.contact .info a { color: #484848; }
+.contact .info a:hover { color: var(--ssi-cognac); }
+.contact .info .ssi-wa { margin-top: 40px; }
+.contact .ssi-contact-side .info { height: auto; margin-bottom: 20px; }
+.ssi-map { position: relative; background: #e9e1d6 url("../img/bg-map.png") center / cover no-repeat; border-radius: 5px; min-height: 260px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ssi-map button { background: #fff; border: 1px solid var(--ssi-line); border-radius: 3px; padding: 10px 16px; font-weight: 600; color: var(--ssi-espresso); }
+.ssi-map button:hover { border-color: var(--ssi-cognac); color: var(--ssi-cognac); }
+.ssi-map iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+
+/* ---------- Footer ---------- */
+#footer.ssi-footer { background: var(--ssi-espresso); color: #cdb8a3; padding: 0; font-size: 14px; }
+#footer.ssi-footer::before { display: none; }
+#footer.ssi-footer .ssi-footer-top { padding: 50px 0 20px; }
+#footer.ssi-footer h4 { color: #fff; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 14px; }
+#footer.ssi-footer p { color: #cdb8a3; }
+#footer.ssi-footer ul { list-style: none; padding: 0; margin: 0 0 24px; }
+#footer.ssi-footer li { padding: 4px 0; }
+#footer.ssi-footer a { color: #eadccd; }
+#footer.ssi-footer a:hover { color: #fff; text-decoration: underline; }
+#footer.ssi-footer .ssi-footer-bottom { border-top: 1px solid rgba(255,255,255,.1); padding: 18px 0; font-size: 13px; color: #a8927d; }
+#footer.ssi-footer .ssi-footer-logo { height: 54px; margin-bottom: 14px; background: #fff; border-radius: 4px; padding: 4px 8px; }
+
+/* ---------- Floating WhatsApp ---------- */
+.ssi-wa-float { position: fixed; left: 16px; bottom: 16px; z-index: 9998; display: flex; align-items: center; gap: 8px; background: #1f8f4e; color: #fff;
+  border-radius: 28px; padding: 11px 18px 11px 14px; font-weight: 600; font-size: 14px; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.ssi-wa-float:hover { background: #17733e; color: #fff; }
+.ssi-wa-float i { font-size: 22px; }
+@media (max-width: 575px) { .ssi-wa-float span { display: none; } .ssi-wa-float { padding: 12px; } }
+
+/* ---------- Category pages ---------- */
+.ssi-cat-intro { padding: 40px 0 10px; }
+.ssi-cat-intro .ssi-crumbs { font-size: 13px; color: #959595; margin-bottom: 14px; }
+.ssi-cat-intro .ssi-crumbs a { color: #555; }
+.ssi-cat-intro .ssi-crumbs a:hover { color: var(--ssi-cognac); }
+.ssi-cat-intro .ssi-crumbs span { margin: 0 6px; color: #ccc; }
+.ssi-cat-intro h1 { font-size: 34px; font-weight: 700; color: var(--ssi-espresso); margin-bottom: 10px; }
+.ssi-cat-intro p { font-size: 16px; max-width: 760px; }
+.ssi-cat-intro .ssi-cat-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.ssi-cat-intro .ssi-button { padding: 11px 20px; font-size: 13px; }
+.ssi-subranges { padding: 10px 0 0; }
+
+.portfolio.ssi-grid { padding-top: 20px; }
+.portfolio.ssi-grid #portfolio-flters li { border-radius: 3px; }
+.ssi-style-card { display: block; background: #fff; border: 1px solid var(--ssi-line); border-radius: 4px; margin-bottom: 24px; color: var(--ssi-espresso); transition: .2s; }
+.ssi-style-card:hover { border-color: var(--ssi-cognac); box-shadow: 0 8px 20px rgba(43,29,20,.1); color: var(--ssi-espresso); transform: translateY(-2px); }
+.ssi-style-card .ssi-style-img { aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; padding: 8px; overflow: hidden; }
+.ssi-style-card img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ssi-style-card .ssi-style-code { border-top: 1px solid var(--ssi-line); padding: 8px 10px; font-family: "Montserrat", sans-serif; font-size: 13px; font-weight: 600; text-align: center; }
+.ssi-grid-count { text-align: center; color: var(--ssi-muted); font-size: 14px; margin: -20px 0 24px; }
+
+/* ---------- Style page extras ---------- */
+.ssi-custom-note { background: var(--ssi-cream); border-left: 3px solid var(--ssi-cognac); padding: 12px 14px; font-size: 14px; margin: 0 0 20px; }
+.about .ssi-about-title { font-size: 30px; font-weight: 700; color: var(--ssi-espresso); text-transform: uppercase; margin-bottom: 16px; }
