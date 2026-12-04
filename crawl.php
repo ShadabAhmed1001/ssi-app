@@ -5,7 +5,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 $lock = fopen(__DIR__ . '/crawl.lock', 'c');
 if (!flock($lock, LOCK_EX | LOCK_NB)) { exit; }
 ob_start();
-$base = 'https://staging.s-s-international.com/';
+$base = $argv[2] ?? 'https://staging.s-s-international.com/';
 $ctx = stream_context_create(['http' => ['timeout' => 30, 'ignore_errors' => true, 'follow_location' => 0, 'header' => "User-Agent: ssi-site-check\r\n"],
                               'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
 function get($url, $ctx) {
@@ -24,7 +24,7 @@ while ($queue && $pages < 700) {
     if (isset($seen[$url])) continue; $seen[$url] = true;
     [$code, $loc, $body] = get($url, $ctx); $pages++;
     $h1 = preg_match('#<h1[^>]*>(.*?)</h1>#s', $body, $m) ? trim(strip_tags($m[1])) : '';
-    if ($code >= 300 && $code < 400) { $problems[] = "REDIRECT $code $url -> $loc"; if ($loc && strpos($loc, 'staging.s-s-international.com') !== false && !isset($seen[$loc])) $queue[] = $loc; continue; }
+    if ($code >= 300 && $code < 400) { $problems[] = "REDIRECT $code $url -> $loc"; if ($loc && strpos($loc, parse_url($base, PHP_URL_HOST)) !== false && !isset($seen[$loc])) $queue[] = $loc; continue; }
     if ($code !== 200) { $problems[] = "HTTP $code $url"; continue; }
     if (preg_match('#(Warning|Notice|Fatal error|Deprecated|Parse error)</b>:|\b(Warning|Notice|Deprecated): .* in /home/#', $body, $m)) { $problems[] = "PHP {$m[0]} on $url"; }
     if (strpos($url, 'displayImage.php') !== false) { $styles++; if (stripos($h1, 'products') !== false) $problems[] = "STYLE PAGE NOT SHOWN ($h1) $url"; }
