@@ -35,7 +35,7 @@ while ($queue && $pages < 700) {
         $u = $abs($href);
         if (strpos($u, $base) !== 0) continue;
         $u = preg_replace('/#.*$/', '', $u);
-        if (preg_match('#\.(pdf|jpe?g|png|css|js)(\?|$)#i', $u)) { $imgs[$u] = $url; continue; }
+        if (preg_match('#\.(pdf|jpe?g|png|css|js)$#i', (string)parse_url($u, PHP_URL_PATH))) { $imgs[$u] = $url; continue; }
         if ($mode === 'quick' && strpos($u, 'displayImage.php') !== false && $styles > 40) continue;
         if (!isset($seen[$u])) $queue[] = $u;
     }
