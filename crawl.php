@@ -2,6 +2,9 @@
 // Read-only site check, CLI only: fetches staging pages over HTTP and reports problems.
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 @set_time_limit(0);
+$lock = fopen(__DIR__ . '/crawl.lock', 'c');
+if (!flock($lock, LOCK_EX | LOCK_NB)) { exit; }
+ob_start();
 $base = 'https://staging.s-s-international.com/';
 $ctx = stream_context_create(['http' => ['timeout' => 30, 'ignore_errors' => true, 'follow_location' => 0, 'header' => "User-Agent: ssi-site-check\r\n"],
                               'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
@@ -49,4 +52,5 @@ foreach ($imgs as $u => $from) {
 }
 echo "Pages fetched: $pages, style pages: $styles, assets checked: $checked, bad assets: $bad\n";
 foreach (array_unique($problems) as $p) echo $p . "\n";
-echo "DONE\n";
+echo "DONE " . date('c') . "\n";
+file_put_contents(__DIR__ . '/crawl-result.txt', ob_get_clean());
