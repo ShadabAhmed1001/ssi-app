@@ -1,0 +1,52 @@
+<?php
+// Read-only site check, CLI only: fetches staging pages over HTTP and reports problems.
+if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
+@set_time_limit(0);
+$base = 'https://staging.s-s-international.com/';
+$ctx = stream_context_create(['http' => ['timeout' => 30, 'ignore_errors' => true, 'follow_location' => 0, 'header' => "User-Agent: ssi-site-check\r\n"],
+                              'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+function get($url, $ctx) {
+    $body = @file_get_contents($url, false, $ctx);
+    $code = 0; $loc = '';
+    foreach ($http_response_header ?? [] as $h) {
+        if (preg_match('#^HTTP/\S+ (\d+)#', $h, $m)) { $code = (int)$m[1]; }
+        if (stripos($h, 'Location:') === 0) { $loc = trim(substr($h, 9)); }
+    }
+    return [$code, $loc, (string)$body];
+}
+$abs = function ($href) use ($base) { $href = html_entity_decode($href, ENT_QUOTES); return preg_match('#^https?://#', $href) ? $href : $base . ltrim($href, './'); };
+$seen = []; $queue = [$base]; $pages = 0; $problems = []; $imgs = []; $styles = 0; $mode = $argv[1] ?? 'all';
+while ($queue && $pages < 700) {
+    $url = array_shift($queue);
+    if (isset($seen[$url])) continue; $seen[$url] = true;
+    [$code, $loc, $body] = get($url, $ctx); $pages++;
+    $h1 = preg_match('#<h1[^>]*>(.*?)</h1>#s', $body, $m) ? trim(strip_tags($m[1])) : '';
+    if ($code >= 300 && $code < 400) { $problems[] = "REDIRECT $code $url -> $loc"; if ($loc && strpos($loc, 'staging.s-s-international.com') !== false && !isset($seen[$loc])) $queue[] = $loc; continue; }
+    if ($code !== 200) { $problems[] = "HTTP $code $url"; continue; }
+    if (preg_match('#(Warning|Notice|Fatal error|Deprecated|Parse error)</b>:|\b(Warning|Notice|Deprecated): .* in /home/#', $body, $m)) { $problems[] = "PHP {$m[0]} on $url"; }
+    if (strpos($url, 'displayImage.php') !== false) { $styles++; if (stripos($h1, 'Style') !== 0) $problems[] = "STYLE PAGE NOT SHOWN ($h1) $url"; }
+    if (!$h1) $problems[] = "NO H1 $url";
+    preg_match_all('#href="([^"]+)"#', $body, $mm);
+    foreach ($mm[1] as $href) {
+        if (preg_match('#^(mailto:|tel:|https://wa\.me|\#|javascript:)#', $href)) continue;
+        $u = $abs($href);
+        if (strpos($u, $base) !== 0) continue;
+        $u = preg_replace('/#.*$/', '', $u);
+        if (preg_match('#\.(pdf|jpe?g|png|css|js)(\?|$)#i', $u)) { $imgs[$u] = $url; continue; }
+        if ($mode === 'quick' && strpos($u, 'displayImage.php') !== false && $styles > 40) continue;
+        if (!isset($seen[$u])) $queue[] = $u;
+    }
+    preg_match_all('#<img[^>]+src="([^"]+)"#', $body, $mm);
+    foreach ($mm[1] as $s) { $u = $abs($s); if (strpos($u, $base) === 0) $imgs[$u] = $url; }
+}
+// Check images and files (HEAD-like: fetch first bytes).
+$bad = 0; $checked = 0; $ctxH = stream_context_create(['http' => ['method' => 'HEAD', 'timeout' => 60, 'ignore_errors' => true, 'follow_location' => 1], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+foreach ($imgs as $u => $from) {
+    if ($checked >= 1500) break; $checked++;
+    @file_get_contents($u, false, $ctxH); $code = 0;
+    foreach ($http_response_header ?? [] as $h) if (preg_match('#^HTTP/\S+ (\d+)#', $h, $m)) $code = (int)$m[1];
+    if ($code !== 200) { $bad++; if ($bad <= 40) $problems[] = "ASSET $code $u (on $from)"; }
+}
+echo "Pages fetched: $pages, style pages: $styles, assets checked: $checked, bad assets: $bad\n";
+foreach (array_unique($problems) as $p) echo $p . "\n";
+echo "DONE\n";
