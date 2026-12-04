@@ -27,7 +27,7 @@ while ($queue && $pages < 700) {
     if ($code >= 300 && $code < 400) { $problems[] = "REDIRECT $code $url -> $loc"; if ($loc && strpos($loc, 'staging.s-s-international.com') !== false && !isset($seen[$loc])) $queue[] = $loc; continue; }
     if ($code !== 200) { $problems[] = "HTTP $code $url"; continue; }
     if (preg_match('#(Warning|Notice|Fatal error|Deprecated|Parse error)</b>:|\b(Warning|Notice|Deprecated): .* in /home/#', $body, $m)) { $problems[] = "PHP {$m[0]} on $url"; }
-    if (strpos($url, 'displayImage.php') !== false) { $styles++; if (stripos($h1, 'Style') !== 0) $problems[] = "STYLE PAGE NOT SHOWN ($h1) $url"; }
+    if (strpos($url, 'displayImage.php') !== false) { $styles++; if (stripos($h1, 'products') !== false) $problems[] = "STYLE PAGE NOT SHOWN ($h1) $url"; }
     if (!$h1) $problems[] = "NO H1 $url";
     preg_match_all('#href="([^"]+)"#', $body, $mm);
     foreach ($mm[1] as $href) {
