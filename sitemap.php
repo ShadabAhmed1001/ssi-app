@@ -106,8 +106,8 @@ foreach ($styles as $code => [$s, $dir, $thumb, $mtime]) {
     echo "  <url>\n";
     echo "    <loc>" . x($loc) . "</loc>\n";
     echo "    <lastmod>" . date('Y-m-d', $mtime) . "</lastmod>\n";
-    echo "    <image:image><image:loc>" . x($big) . "</image:loc></image:image>\n";
     echo "    <priority>0.6</priority>\n";
+    echo "    <image:image><image:loc>" . x($big) . "</image:loc></image:image>\n";
     echo "  </url>\n";
 }
 
