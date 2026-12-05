@@ -304,6 +304,14 @@
     cfg: () => cfg(),
     status: () => ({ text: lastSt.text, tone: lastSt.tone, line: lastLine(), signedIn: !!account, name: me.name || "", excel: meta.excelStatus || null }),
     ready: () => configured() && !!account && !needLogin,
+    // Excel's database as it is in OneDrive now, for the Excel backup vs app check (5-Dec-2026)
+    readExcelDb: async () => {
+      if (!account) throw new Error("Not signed in to OneDrive.");
+      if (!navigator.onLine) throw new Error("No internet just now.");
+      const c = cfg(), tok = await token(), it = await g("GET", itemUrl(c.dataFolder + "/" + c.db), null, "", tok);
+      if (!it) throw new Error("Excel's database " + c.db + " is not in OneDrive/" + c.dataFolder + ".");
+      return { bytes: new Uint8Array(await (await download(it, tok)).arrayBuffer()), at: it.lastModifiedDateTime || "" };
+    },
     // a text file from the phone entries folder, e.g. Excel's automation-log.txt (5-Dec-2026)
     readText: async (name) => {
       if (!account) throw new Error("Not signed in to OneDrive.");
