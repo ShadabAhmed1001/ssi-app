@@ -304,6 +304,14 @@
     cfg: () => cfg(),
     status: () => ({ text: lastSt.text, tone: lastSt.tone, line: lastLine(), signedIn: !!account, name: me.name || "", excel: meta.excelStatus || null }),
     ready: () => configured() && !!account && !needLogin,
+    // a text file from the phone entries folder, e.g. Excel's automation-log.txt (5-Dec-2026)
+    readText: async (name) => {
+      if (!account) throw new Error("Not signed in to OneDrive.");
+      if (!navigator.onLine) throw new Error("No internet just now.");
+      const tok = await token(), it = await g("GET", itemUrl(cfg().entriesFolder + "/" + name), null, "", tok);
+      if (!it) return null;
+      return { text: await (await download(it, tok)).text(), at: it.lastModifiedDateTime || "" };
+    },
     syncNow: async () => { await sync("restore"); while (syncing) await new Promise((r) => setTimeout(r, 300)); },
     // "Sync with Excel and Tally now": this phone's entries go up first, then excel-now.txt asks Excel to run its import at once (21-Nov-2026)
     askExcel: async (what) => {
