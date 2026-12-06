@@ -299,6 +299,8 @@
     return "Done. Excel keeps the records again and will import the entries made since the app took over.";
   }
   window.__ssiOD = {
+    // the app calls this when its records have opened: Tally's parts that are missing come back from this phone's stored copy (6-Dec-2026)
+    tallyFill: () => tallyFill(window.__ssiHooks).catch(() => {}),
     records,
     settings: (part) => settings(typeof part === "string" ? part : undefined),
     cfg: () => cfg(),
@@ -355,7 +357,8 @@
     const H = window.__ssiHooks; if (!H || !H.ready() || !H.tallySales) return;
     const app = cfg().entriesFolder + "/app", rd = async (it) => JSON.parse((await (await download(it, tok)).text()).replace(/^\uFEFF/, ""));
     const [ts, dn, tl] = await Promise.all([g("GET", itemUrl(app + "/tally-sales.json"), null, "", tok).catch(() => null), g("GET", itemUrl(app + "/excel-now-done.json"), null, "", tok).catch(() => null), H.tallyLedgers ? g("GET", itemUrl(app + "/tally-ledgers.json"), null, "", tok).catch(() => null) : null]);
-    if (ts && ts.eTag !== tsTag) { const o = await rd(ts); H.tallySales(o); tsTag = ts.eTag; setMeta("tsObj", o).catch(() => {}); }
+    // each file on its own: one that can't be read no longer stops the others (6-Dec-2026)
+    if (ts && ts.eTag !== tsTag) { try { const o = await rd(ts); H.tallySales(o); tsTag = ts.eTag; setMeta("tsObj", o).catch(() => {}); } catch (e) { /* next time */ } }
     if (tl && tl.eTag !== tlTag) { try { const o = await rd(tl); H.tallyLedgers(o); tlTag = tl.eTag; setMeta("tlObj", o).catch(() => {}); } catch (e) { /* next time */ } } // party ledgers (22-Nov-2026)
     if (dn && dn.eTag !== doneTag) { const o = await rd(dn); doneTag = dn.eTag; if (H.excelDone) H.excelDone(o); if (askedAt && new Date(String(o.at).replace(" ", "T")) >= new Date(new Date(askedAt).getTime() - 60000)) lightDone = true; }
   }
@@ -366,6 +369,17 @@
     try { if (meta.tsObj) H.tallySales(meta.tsObj); } catch (e) { /* next sync */ }
     try { if (meta.tlObj && H.tallyLedgers) H.tallyLedgers(meta.tlObj); } catch (e) { /* next sync */ }
     tsTag = ""; tlTag = "";
+  }
+  // (6-Dec-2026) the app keeps the records and this phone's data lacks Tally's purchases, sales or party ledgers: put back the last
+  // files this phone read (they stay in its storage), so the pages show them with their date instead of "not read yet".
+  // Asks the app first (tallyGaps): nothing is done on the empty starting data. With no stored copy, tally-data.json is read again.
+  let fillTried = ""; // the stored Tally copy is merged once per records base and Tally file, not at every sync
+  async function tallyFill(H) {
+    await ready; if (!H || !H.tallyGaps || !recIsOn()) return; const g = H.tallyGaps(); if (!g) return;
+    if (g.pur && fillTried !== meta.tjTag + "|" + meta.baseName) { fillTried = meta.tjTag + "|" + meta.baseName; try { if (meta.tjObj) await H.tallyJson(meta.tjObj); else await setMeta("tjTag", undefined); } catch (e) { await setMeta("tjTag", undefined); } }
+    if (g.sales && meta.tsObj) { try { H.tallySales(meta.tsObj); } catch (e) { tsTag = ""; } }
+    if (g.led && meta.tlObj && H.tallyLedgers) { try { H.tallyLedgers(meta.tlObj); } catch (e) { tlTag = ""; } }
+    const g2 = H.tallyGaps(); if (g2) { if (g2.pur) await setMeta("tjTag", undefined); if (g2.sales) tsTag = ""; if (g2.led) tlTag = ""; }
   }
   // (3-Dec-2026) the start-up re-apply of Tally's files was removed: it ran on the empty starting data before this phone's
   // records had loaded and saved that as the phone's data. Tally's files are put back only after a real records base is in place.
@@ -419,6 +433,7 @@
       // 3. who keeps the records, then fresh data from Excel
       const H = window.__ssiHooks;
       if (H && H.ready()) {
+        try { await tallyFill(H); } catch (e) { /* next sync */ }
         try { await lightCheck(tok); } catch (e) { /* not there yet */ }
         const rec = await readRecords(tok), appMode = !!rec && rec.mode === "app";
         if (appMode && rec.base && (rec.base !== meta.baseName || (H.baseBad && H.baseBad()))) {
