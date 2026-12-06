@@ -430,6 +430,8 @@
         }
       }
       await setMeta("etags", tags);
+      // the phone's small problem log (6-Dec-2026): copied to app/diag-<phone>.txt when it has new lines, so a problem can be traced from the PC
+      try { const D = window.__ssiDiag; if (D && D.at() > (meta.diagSent || 0)) { const t = D.text(); if (t) { await upload(cfg().entriesFolder + "/app/diag-" + String(me.id || "phone").replace(/[^A-Za-z0-9_-]/g, "") + ".txt", t, tok, "text/plain"); await setMeta("diagSent", D.at()); } } } catch (e) { /* next sync */ }
       // 3. who keeps the records, then fresh data from Excel
       const H = window.__ssiHooks;
       if (H && H.ready()) {
