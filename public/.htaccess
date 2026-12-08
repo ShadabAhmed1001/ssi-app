@@ -1,0 +1,20 @@
+# SSI Attendance — web server rules (LiteSpeed / Apache)
+Options -Indexes
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# nothing starting with a dot, no backups or config-looking files
+RewriteRule (^|/)\. - [F]
+RewriteRule \.(sql|bak|old|orig|log|ini|sh|md|json~)$ - [F,NC]
+<IfModule mod_headers.c>
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+  Header always set X-Frame-Options "DENY"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+  <FilesMatch "(sw\.js|index\.html|app\.js|app\.css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
