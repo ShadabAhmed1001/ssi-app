@@ -79,9 +79,10 @@ case 'setup':        // step 1: one-time setup code (from the server config) + o
 case 'setup_confirm': // step 2: the first 6-digit code proves the authenticator works; the owner is switched on and signed in
     $b = body();
     if (row('SELECT id FROM users WHERE active=1 LIMIT 1')) fail('Already set up', 403);
-    if (!hash_equals((string)(cfg()['setup_code'] ?? ''), str_in($b, 'code', 100))) fail('Wrong setup code', 403);
+    if (login_blocked('setup')) fail('Too many tries. Wait 15 minutes.', 429);
+    if ((cfg()['setup_code'] ?? '') === '' || !hash_equals((string)cfg()['setup_code'], str_in($b, 'code', 100))) { login_failed('setup'); fail('Wrong setup code', 403); }
     $o = row("SELECT * FROM users WHERE role='owner' AND active=0 ORDER BY id DESC LIMIT 1"); if (!$o) fail('Start again');
-    $st = totp_check($o['totp_secret'], str_in($b, 'totp', 10), (int)$o['totp_last']); if (!$st) fail('That code is not right. Check the phone clock and try the newest code.');
+    $st = totp_check($o['totp_secret'], str_in($b, 'totp', 10), (int)$o['totp_last']); if (!$st) { login_failed('setup'); fail('That code is not right. Check the phone clock and try the newest code.'); }
     $codes = []; $hashes = [];
     for ($i = 0; $i < 8; $i++) { $c = strtoupper(bin2hex(random_bytes(5))); $codes[] = $c; $hashes[] = password_hash($c, PASSWORD_BCRYPT); }
     q('UPDATE users SET active=1, totp_last=?, recovery_hashes=? WHERE id=?', [$st, json_encode($hashes), $o['id']]);
@@ -93,23 +94,27 @@ case 'login':
     $un = strtolower(str_in($b, 'username', 40)); $pw = str_in($b, 'password', 200);
     if (login_blocked($un)) fail('Too many wrong tries. Wait 15 minutes and try again.', 429);
     $u = row('SELECT * FROM users WHERE username=? AND active=1', [$un]);
+    if (!$u) dummy_verify($pw);
     if (!$u || !password_verify($pw, $u['pass_hash'])) { login_failed($un); audit(null, 'login_fail', $un); fail('Wrong user name or password', 401); }
     if ($u['role'] === 'owner') {
         $code = trim((string)($b['totp'] ?? ''));
         if ($code === '') out(['need_totp' => true]);
         $st = 0;
         if (preg_match('/^\d{6}$/', preg_replace('/\s/', '', $code))) $st = totp_check($u['totp_secret'], $code, (int)$u['totp_last']);
-        if ($st) q('UPDATE users SET totp_last=? WHERE id=?', [$st, $u['id']]);
+        // claim the step in one statement, so two sign-ins racing with the same code can't both pass
+        if ($st && q('UPDATE users SET totp_last=? WHERE id=? AND totp_last<?', [$st, $u['id'], $st])->rowCount() !== 1) $st = 0;
+        if ($st) { /* signed in with the code */ }
         else {   // a one-time recovery code instead
             $hs = json_decode((string)$u['recovery_hashes'], true) ?: []; $hit = -1;
             foreach ($hs as $i => $h) if (password_verify(strtoupper(preg_replace('/\s/', '', $code)), $h)) { $hit = $i; break; }
             if ($hit < 0) { login_failed($un); audit((int)$u['id'], 'login_fail_code'); fail('That code is not right', 401); }
-            array_splice($hs, $hit, 1); q('UPDATE users SET recovery_hashes=? WHERE id=?', [json_encode($hs), $u['id']]);
+            array_splice($hs, $hit, 1);
+            if (q('UPDATE users SET recovery_hashes=? WHERE id=? AND recovery_hashes=?', [json_encode($hs), $u['id'], $u['recovery_hashes']])->rowCount() !== 1) { login_failed($un); fail('That code is not right', 401); }
             audit((int)$u['id'], 'recovery_code_used', count($hs) . ' left');
         }
     }
     if (password_needs_rehash($u['pass_hash'], defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_BCRYPT)) q('UPDATE users SET pass_hash=? WHERE id=?', [hash_pass($pw), $u['id']]);
-    session_start_for((int)$u['id']); audit((int)$u['id'], 'login');
+    session_start_for((int)$u['id']); mark_known_device($un); audit((int)$u['id'], 'login');
     out(['ok' => true]);
 
 case 'logout':
@@ -117,6 +122,7 @@ case 'logout':
 
 case 'password':
     $b = body(); $u = need_user();
+    if (login_blocked($u['username'])) fail('Too many wrong tries. Wait 15 minutes.', 429);
     $r = row('SELECT pass_hash FROM users WHERE id=?', [$u['id']]);
     if (!password_verify(str_in($b, 'old', 200), $r['pass_hash'])) { login_failed($u['username']); fail('The current password is not right', 401); }
     $n = str_in($b, 'new', 200); check_new_password($n);
@@ -163,7 +169,7 @@ case 'day':
     $marks = []; foreach (rows('SELECT worker_id, status, TIME_FORMAT(in_time,\'%H:%i\') in_time, TIME_FORMAT(out_time,\'%H:%i\') out_time, note, marked_by, marked_at FROM marks WHERE d=?', [$d]) as $m) $marks[$m['worker_id']] = $m;
     $pieces = rows('SELECT p.id, p.worker_id, p.job_id, j.name job, p.qty FROM pieces p JOIN jobs j ON j.id=p.job_id WHERE p.d=? ORDER BY p.id', [$d]);
     $s = setting_all(); $h = row('SELECT name FROM holidays WHERE d=?', [$d]);
-    $names = []; foreach (rows('SELECT id, display_name FROM users') as $x) $names[$x['id']] = $x['display_name'];
+    $names = []; foreach (rows('SELECT DISTINCT u.id, u.display_name FROM users u JOIN marks m ON m.marked_by=u.id WHERE m.d=?', [$d]) as $x) $names[$x['id']] = $x['display_name'];
     out(['d' => $d, 'off' => pay_is_off($d, $s, $h ? [$d => 1] : []), 'holiday' => $h['name'] ?? null,
          'duty_start' => $s['duty_start'], 'duty_end' => $s['duty_end'], 'lunch' => (int)$s['lunch_minutes'],
          'workers' => array_map(fn($w) => worker_public($w) + ['mark' => $marks[$w['id']] ?? null], $ws),
@@ -173,11 +179,20 @@ case 'day':
 case 'mark':
     $b = body(); $u = need_user();
     $d = date_in($b, 'd'); $wid = int_in($b, 'worker_id'); can_edit_day($u, $d); paid_lock($wid, $d);
-    if (!row('SELECT id FROM workers WHERE id=?', [$wid])) fail('No such worker', 404);
-    $st = (string)($b['status'] ?? '');
+    $wk = row('SELECT * FROM workers WHERE id=? AND active=1 AND (joined_on IS NULL OR joined_on<=?) AND (left_on IS NULL OR left_on>=?)', [$wid, $d, $d]);
+    if (!$wk) fail('This worker was not working here on that day');
+    $st = $b['status'] ?? ''; if (!is_string($st)) fail('status: P, A or L');
     if ($st === '') { q('DELETE FROM marks WHERE worker_id=? AND d=?', [$wid, $d]); audit($u['id'], 'mark_clear', "$wid $d"); out(['ok' => true]); }
     if (!in_array($st, ['P', 'A', 'L'], true)) fail('status: P, A or L');
     $in = $st === 'P' ? time_in($b, 'in_time') : null; $outT = $st === 'P' ? time_in($b, 'out_time') : null;
+    if ($in !== null && $outT !== null) {
+        // out before in is only allowed for someone whose duty runs past midnight; and nobody is in for more than 16 hours
+        $ds = pay_min($wk['duty_start'] ?: setting_all()['duty_start']); $de = pay_min($wk['duty_end'] ?: setting_all()['duty_end']);
+        $span = pay_min($outT) - pay_min($in);
+        if ($span < 0 && $de > $ds) fail('The out time is before the in time');
+        if ($span < 0) $span += 1440;
+        if ($span > 16 * 60) fail('More than 16 hours in one day: check the times');
+    }
     $note = str_in($b, 'note', 200, false);
     $before = row('SELECT status FROM marks WHERE worker_id=? AND d=?', [$wid, $d]);
     q('INSERT INTO marks (worker_id, d, status, in_time, out_time, note, marked_by, marked_at) VALUES (?,?,?,?,?,?,?,?)
@@ -206,8 +221,9 @@ case 'mark_all':      // everyone not yet marked: present at their duty time
 
 case 'piece_add':
     $b = body(); $u = need_user(); $d = date_in($b, 'd'); $wid = int_in($b, 'worker_id'); can_edit_day($u, $d); paid_lock($wid, $d);
-    $job = int_in($b, 'job_id'); $qty = num_in($b, 'qty', 0.01, 100000);
-    if (!row("SELECT id FROM workers WHERE id=? AND pay_type='piece'", [$wid])) fail('Not a piece-rate worker');
+    $job = int_in($b, 'job_id'); $qty = num_in($b, 'qty', 1, 20000);
+    if (!row("SELECT id FROM workers WHERE id=? AND pay_type='piece' AND active=1 AND (joined_on IS NULL OR joined_on<=?) AND (left_on IS NULL OR left_on>=?)", [$wid, $d, $d])) fail('Not a piece-rate worker working here that day');
+    if ((float)row('SELECT COALESCE(SUM(qty),0) s FROM pieces WHERE worker_id=? AND d=?', [$wid, $d])['s'] + $qty > 20000) fail('More than 20,000 pieces in one day: check the number');
     if (!row('SELECT id FROM jobs WHERE id=? AND active=1', [$job])) fail('No such job');
     q('INSERT INTO pieces (worker_id, d, job_id, qty, marked_by, marked_at) VALUES (?,?,?,?,?,?)', [$wid, $d, $job, $qty, $u['id'], now()]);
     audit($u['id'], 'piece_add', "$wid $d job $job x $qty"); out(['ok' => true]);
@@ -292,6 +308,7 @@ case 'pay_mark':      // "Mark paid": stores the worked-out sheet as it is now
     $cut = isset($b['advance_cut']) ? num_in($b, 'advance_cut', 0, max(0, min($s['gross'], $s['advance_owed']))) : $s['advance_cut'];
     $method = (string)($b['method'] ?? 'cash'); if (!in_array($method, ['cash', 'bank'], true)) fail('method');
     $net = round($s['gross'] - $cut);
+    if ($s['gross'] > 99999999 || $net > 99999999) fail('The amount is too large: check the marks and pieces');
     q('INSERT INTO payments (worker_id, period_from, period_to, gross, advance_cut, net, method, paid_on, detail, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [$wid, $from, $to, $s['gross'], $cut, $net, $method, date_in($b, 'paid_on'), json_encode($s), $o['id'], now()]);
     audit($o['id'], 'paid', "$wid $from..$to net $net"); out(['ok' => true, 'net' => $net]);
@@ -315,7 +332,9 @@ case 'push_key':
 case 'push_sub':
     $b = body(); $u = need_owner();
     $ep = str_in($b, 'endpoint', 600); $p = $b['keys']['p256dh'] ?? ''; $au = $b['keys']['auth'] ?? '';
-    if (!preg_match('#^https://[a-z0-9.-]+(:\d+)?/#i', $ep) || !is_string($p) || !is_string($au) || !preg_match('/^[A-Za-z0-9_-]{80,100}$/', $p) || !preg_match('/^[A-Za-z0-9_-]{16,30}$/', $au)) fail('bad subscription');
+    $host = strtolower((string)parse_url($ep, PHP_URL_HOST));
+    $okHost = in_array($host, ['fcm.googleapis.com', 'web.push.apple.com', 'android.googleapis.com'], true) || preg_match('/(^|\.)push\.services\.mozilla\.com$/', $host) || preg_match('/(^|\.)notify\.windows\.com$/', $host);
+    if (!$okHost || parse_url($ep, PHP_URL_PORT) !== null || !preg_match('#^https://#i', $ep) || !is_string($p) || !is_string($au) || !preg_match('/^[A-Za-z0-9_-]{80,100}$/', $p) || !preg_match('/^[A-Za-z0-9_-]{16,30}$/', $au)) fail('bad subscription');
     q('REPLACE INTO push_subs (user_id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?)', [$u['id'], $ep, $p, $au, now()]);
     audit($u['id'], 'push_on'); out(['ok' => true]);
 

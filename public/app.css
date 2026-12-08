@@ -47,6 +47,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
 td.num, th.num { text-align: right; white-space: nowrap; }
 .prob { color: var(--bad); font-size: 13px; }
+.warnc { color: var(--warn); }
 .qr { background: #fff; display: inline-block; padding: 8px; border-radius: 8px; }
 .qr img { display: block; }
 .codes { font-family: ui-monospace, monospace; font-size: 15px; columns: 2; }

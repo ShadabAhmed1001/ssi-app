@@ -72,7 +72,7 @@ function pay_sheet(array $w, string $from, string $to, array $marks, array $piec
     $res = ['worker_id' => (int)$w['id'], 'name' => $w['name'], 'pay_type' => $type, 'from' => $from, 'to' => $to,
             'days_present' => 0, 'days_absent' => 0, 'days_leave' => 0, 'off_days_worked_min' => 0,
             'duty_min' => 0, 'balance_min' => 0, 'base' => 0.0, 'overtime' => 0.0, 'short_cut' => 0.0, 'off_extra' => 0.0,
-            'pieces' => [], 'piece_total' => 0.0, 'problems' => [], 'days' => []];
+            'pieces' => [], 'piece_total' => 0.0, 'problems' => [], 'checks' => [], 'days' => []];
     $joined = $w['joined_on'] ?? null; $left = $w['left_on'] ?? null;
 
     if ($type === 'piece') {
@@ -113,7 +113,8 @@ function pay_sheet(array $w, string $from, string $to, array $marks, array $piec
                     $res['days_present']++; $base += $dayRate;
                     $wk = pay_worked($m, $s);
                     if ($wk === null) $res['problems'][] = $d . ': ' . (($m['in_time'] ?? '') === '' ? 'in' : 'out') . ' time missing';
-                    else { $balance += $wk - $duty; $day['worked'] = $wk; $day['diff'] = $wk - $duty; }
+                    else { $balance += $wk - $duty; $day['worked'] = $wk; $day['diff'] = $wk - $duty;
+                        if ($wk - $duty > 180) $res['checks'][] = $d . ': ' . intdiv($wk - $duty, 60) . 'h ' . str_pad((string)(($wk - $duty) % 60), 2, '0', STR_PAD_LEFT) . 'm extra in one day (' . substr((string)$m['in_time'], 0, 5) . '–' . substr((string)$m['out_time'], 0, 5) . ')'; }
                 } elseif ($m['status'] === 'A') $res['days_absent']++;
                 else $res['days_leave']++;
             }

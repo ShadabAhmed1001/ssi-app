@@ -4,7 +4,7 @@ RewriteEngine On
 RewriteCond %{HTTPS} !=on
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 # nothing starting with a dot, no backups or config-looking files
-RewriteRule (^|/)\. - [F]
+RewriteRule (^|/)\.(?!well-known/) - [F]
 RewriteRule \.(sql|bak|old|orig|log|ini|sh|md|json~)$ - [F,NC]
 <IfModule mod_headers.c>
   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"

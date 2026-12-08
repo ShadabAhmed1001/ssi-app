@@ -29,7 +29,7 @@
   async function send(a, body) {
     try { return await api(a, body); }
     catch (e) {
-      if (e instanceof TypeError || e.status === undefined) { const q = queue(); q.push({ a, body, at: Date.now() }); setQueue(q); showQueue(); toast("No connection: saved on this phone, will send by itself"); return { queued: true }; }
+      if (e instanceof TypeError || e.status === undefined) { const q = queue(); q.push({ a, body, at: Date.now(), u: st.user && st.user.id }); setQueue(q); showQueue(); toast("No connection: saved on this phone, will send by itself"); return { queued: true }; }
       throw e;
     }
   }
@@ -38,6 +38,7 @@
     if (flushing) return; const q = queue(); if (!q.length) return; flushing = true;
     try {
       while (q.length) {
+        if (!st.user || q[0].u !== st.user.id) { q.shift(); setQueue(q); continue; }   // only the person who made a change sends it
         try { await api(q[0].a, q[0].body); q.shift(); setQueue(q); }
         catch (e) { if (e instanceof TypeError || e.status === undefined) break; toast("Not sent: " + e.message, true); q.shift(); setQueue(q); }
       }
@@ -251,6 +252,7 @@
       if (cut || s.advance_owed) h += "<tr><td>Advance taken back" + (s.advance_owed ? " (owed " + rs(s.advance_owed) + ")" : "") + '</td><td class="num">' + (s.paid ? "−" + rs(cut) : '<input class="inl noprint" type="number" min="0" data-cut="' + s.worker_id + '" value="' + cut + '"><span class="onlyprint">−' + rs(cut) + "</span>") + "</td></tr>";
       h += "<tr><th>To pay</th><th class=\"num\" data-net=\"" + s.worker_id + "\">" + rs(s.paid ? s.paid.net : s.net) + "</th></tr></tbody></table>";
       if (s.days_to_come) h += '<div class="small muted">' + s.days_to_come + " day" + (s.days_to_come > 1 ? "s" : "") + " of this period still to come</div>";
+      if (s.checks && s.checks.length) h += '<div class="small warnc">Check: ' + s.checks.map((x) => esc(x.replace(/^(\d{4}-\d{2}-\d{2})/, (d) => nice(d)))).join("<br>") + "</div>";
       if (s.problems.length) h += '<div class="prob">' + s.problems.map((x) => esc(x.replace(/^(\d{4}-\d{2}-\d{2})/, (d) => nice(d)))).join("<br>") + "</div>";
       h += '<div class="row noprint">' + (s.paid ? '<button class="lnk" data-undo="' + s.paid.id + '">Undo paid</button>' : '<select class="inl" data-meth="' + s.worker_id + '"><option value="cash">Cash</option><option value="bank">Bank</option></select><input class="inl" type="date" data-on="' + s.worker_id + '" value="' + (st.today < r.to ? st.today : r.to) + '"><button data-paid="' + s.worker_id + '"' + (s.problems.length ? ' class="alt"' : "") + ">Mark paid</button>") + "</div></div>";
     }
@@ -304,7 +306,7 @@
     h += '<div class="card"><h3>Change my password</h3><label>Current password</label><input id="p-o" type="password" autocomplete="current-password"><label>New password</label><input id="p-n" type="password" autocomplete="new-password"><p><button id="p-go">Change password</button></p></div>';
     h += '<div class="card"><button class="danger" id="out">Sign out</button></div>';
     main().innerHTML = h;
-    $("#out").onclick = async () => { try { await api("logout", {}); } catch (e) { /* signed out anyway */ } st.user = null; render(); };
+    $("#out").onclick = async () => { if (queue().length && !confirm(queue().length + " change(s) made without a connection have not been sent yet and will be lost. Sign out anyway?")) return; setQueue([]); try { await api("logout", {}); } catch (e) { /* signed out anyway */ } st.user = null; render(); };
     $("#p-go").onclick = async (ev) => { busy(ev.target, true); try { await api("password", { old: $("#p-o").value, new: $("#p-n").value }); toast("Password changed. Other phones are signed out."); $("#p-o").value = $("#p-n").value = ""; } catch (e) { toast(e.message, true); } busy(ev.target, false); };
     if (!owner) return;
     $("#n-on").onclick = pushOn;

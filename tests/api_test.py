@@ -107,6 +107,20 @@ post(o, 'user_save', {'id': 2, 'display_name': 'Rafiq', 'active': 0}); ok('switc
 x = requests.Session()
 for i in range(5): post(x, 'login', {'username': 'shadab', 'password': 'nope'})
 r = post(x, 'login', {'username': 'shadab', 'password': 'Strong-pass-2026'}); ok('locked after 5 wrong tries', r.status_code == 429, r.text)
+r = post(o2, 'login', {'username': 'shadab', 'password': 'Strong-pass-2026'}); ok('owner phone used before is not locked out by others', r.json().get('need_totp') is True, r.text)
+s9 = requests.Session()
+for i in range(6): r9 = post(s9, 'setup_confirm', {'code': 'guess%d' % i, 'totp': '123456'})
+ok('setup code guessing limited', r9.status_code in (403, 429))
+
+# review fixes
+r = post(o, 'mark', {'d': '2026-12-07', 'worker_id': ids['Ravi'], 'status': 'P', 'in_time': '09:01', 'out_time': '09:00'}); ok('out before in refused', r.status_code == 400, r.text)
+r = post(o, 'mark', {'d': '2026-12-07', 'worker_id': ids['Ravi'], 'status': 'P', 'in_time': '04:00', 'out_time': '21:00'}); ok('over 16 hours refused', r.status_code == 400, r.text)
+r = post(o, 'piece_add', {'d': '2026-12-07', 'worker_id': ids['Salim'], 'job_id': jid, 'qty': 30000}); ok('huge pieces refused', r.status_code == 400)
+r = post(o, 'worker_save', {'name': 'Gone', 'pay_type': 'weekly', 'day_wage': 500, 'left_on': '2026-01-31'}); gid = r.json()['id']
+r = post(o, 'mark', {'d': '2026-12-07', 'worker_id': gid, 'status': 'P'}); ok('worker who left cannot be marked', r.status_code == 400, r.text)
+r = post(o, 'push_sub', {'endpoint': 'https://127.0.0.1:9443/x', 'keys': {'p256dh': 'B' + 'A' * 86, 'auth': 'A' * 22}}); ok('internal push address refused', r.status_code == 400, r.text)
+r = post(o, 'push_sub', {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh': 'B' + 'A' * 86, 'auth': 'A' * 22}}); ok('real push service accepted', r.json().get('ok'), r.text)
+d7 = o.get(B + 'day&d=2026-12-07').json(); ok('day shows only names of markers', set(d7['names'].values()) <= {'Shadab', 'Rafiq'})
 
 # headers
 r = o.get(B + 'me'); ok('security headers', r.headers.get('X-Content-Type-Options') == 'nosniff' and 'frame-ancestors' in r.headers.get('Content-Security-Policy', ''))

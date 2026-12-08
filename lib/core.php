@@ -28,6 +28,7 @@ function row(string $sql, array $a = []): ?array { $r = q($sql, $a)->fetch(); re
 function now(): string { return date('Y-m-d H:i:s'); }
 
 function security_headers(): void {
+    @ini_set('display_errors', '0'); header_remove('X-Powered-By');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header('X-Frame-Options: DENY');
@@ -39,6 +40,12 @@ function out($data, int $code = 200): void { http_response_code($code); header('
 function fail(string $msg, int $code = 400): void { out(['error' => $msg], $code); }
 
 function client_ip(): string { return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45); }
+// for counting wrong tries, an IPv6 address counts by its /64 (one home or phone network), IPv4 as it is
+function ip_key(): string {
+    $ip = client_ip();
+    if (strpos($ip, ':') !== false && ($b = @inet_pton($ip)) !== false) return 'ip6:' . bin2hex(substr($b, 0, 8));
+    return 'ip:' . $ip;
+}
 function audit(?int $uid, string $action, string $detail = ''): void {
     q('INSERT INTO audit (at, user_id, ip, action, detail) VALUES (?,?,?,?,?)', [now(), $uid, client_ip(), $action, mb_substr($detail, 0, 500)]);
 }
@@ -79,17 +86,35 @@ function check_new_password(string $p): void {
     if (mb_strlen($p) > 200) fail('The password is too long');
 }
 // 5 wrong tries for a name, or 30 from one address, in 15 minutes: wait 15 minutes
+// A phone that has signed in as this person before (a signed cookie) is not held up by wrong tries made elsewhere,
+// so a stranger can't keep the owner out by typing wrong passwords for the owner's name. Its own wrong tries still count.
+function known_device(string $user): bool {
+    $c = $_COOKIE[device_cookie()] ?? ''; if (!is_string($c) || strlen($c) !== 64) return false;
+    return hash_equals(hash_hmac('sha256', 'dev|' . strtolower($user), (string)cfg()['secret']), $c);
+}
+function device_tag(): string { $c = $_COOKIE[device_cookie()] ?? ''; return is_string($c) && $c !== '' ? substr(hash('sha256', $c), 0, 16) : 'none'; }
+function device_cookie(): string { return (cfg()['dev'] ?? false) ? 'ssi_dev_known' : '__Host-ssi-known'; }
+function mark_known_device(string $user): void {
+    setcookie(device_cookie(), hash_hmac('sha256', 'dev|' . strtolower($user), (string)cfg()['secret']), ['expires' => time() + 400 * 86400, 'path' => '/', 'secure' => !(cfg()['dev'] ?? false), 'httponly' => true, 'samesite' => 'Strict']);
+}
 function login_blocked(string $user): bool {
     $since = date('Y-m-d H:i:s', time() - 900);
+    $i = (int)row('SELECT COUNT(*) n FROM login_fails WHERE k=? AND at>?', [ip_key(), $since])['n'];
+    if ($i >= 30) return true;
     $u = (int)row('SELECT COUNT(*) n FROM login_fails WHERE k=? AND at>?', ['u:' . strtolower($user), $since])['n'];
-    $i = (int)row('SELECT COUNT(*) n FROM login_fails WHERE k=? AND at>?', ['ip:' . client_ip(), $since])['n'];
-    return $u >= 5 || $i >= 30;
+    if ($u < 5) return false;
+    if (!known_device($user)) return true;
+    // a known phone: only its own wrong tries for this name count
+    $d = (int)row('SELECT COUNT(*) n FROM login_fails WHERE k=? AND at>?', ['d:' . strtolower($user) . '|' . device_tag(), $since])['n'];
+    return $d >= 5;
 }
 function login_failed(string $user): void {
-    q('INSERT INTO login_fails (k, at) VALUES (?,?),(?,?)', ['u:' . strtolower($user), now(), 'ip:' . client_ip(), now()]);
+    q('INSERT INTO login_fails (k, at) VALUES (?,?),(?,?),(?,?)', ['u:' . strtolower($user), now(), ip_key(), now(), 'd:' . strtolower($user) . '|' . device_tag(), now()]);
     q('DELETE FROM login_fails WHERE at < ?', [date('Y-m-d H:i:s', time() - 86400)]);
     usleep(random_int(400000, 900000));
 }
+// the same slow check whether or not the name exists, so timing doesn't tell which names are real
+function dummy_verify(string $p): void { static $h = null; if ($h === null) $h = password_hash('x-not-a-password', defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_BCRYPT); password_verify($p, $h); }
 
 // ---------------------------------------------------------------- TOTP (RFC 6238: 30 s, 6 digits, SHA-1, as Google Authenticator)
 function b32_decode(string $s): string {
