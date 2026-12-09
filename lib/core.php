@@ -6,10 +6,16 @@ function cfg(): array {
     static $c = null; if ($c !== null) return $c;
     // the config file lives outside the web folders when it can (…/ssi-private/config.php in the hosting account's home),
     // else in private/ next to the app (blocked by .htaccess; and as PHP it prints nothing even if asked for)
-    $tries = [];
+    $tries = []; $home = null;
     if (getenv('SSI_CONFIG')) $tries[] = getenv('SSI_CONFIG');
-    $p = __DIR__; for ($i = 0; $i < 8; $i++) { $p = dirname($p); if (basename($p) === 'domains') { $tries[] = dirname($p) . '/ssi-private/config.php'; break; } }
-    $tries[] = __DIR__ . '/../private/config.php';
+    $p = __DIR__; for ($i = 0; $i < 8; $i++) { $p = dirname($p); if (basename($p) === 'domains') { $home = dirname($p) . '/ssi-private/config.php'; $tries[] = $home; break; } }
+    $local = __DIR__ . '/../private/config.php';
+    // first run on the server: the uploaded config moves itself out of the web folders into the account's home (mode 600)
+    if ($home && !is_file($home) && is_file($local)) {
+        if (!is_dir(dirname($home))) @mkdir(dirname($home), 0700, true);
+        if (@rename($local, $home)) @chmod($home, 0600);
+    }
+    $tries[] = $local;
     foreach ($tries as $f) if (is_file($f)) { $c = require $f; return $c; }
     http_response_code(500); header('Content-Type: application/json'); echo '{"error":"not configured"}'; exit;
 }
@@ -20,6 +26,12 @@ function db(): PDO {
     $pdo = new PDO('mysql:host=' . $d['host'] . ';port=' . ($d['port'] ?? 3306) . ';dbname=' . $d['name'] . ';charset=utf8mb4', $d['user'], $d['pass'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
     $pdo->exec("SET time_zone = '+05:30'");
+    // first run: make the tables (schema.sql only adds what is missing)
+    if (!$pdo->query("SHOW TABLES LIKE 'users'")->fetch()) {
+        foreach (preg_split('/;\s*\n/', (string)file_get_contents(__DIR__ . '/schema.sql')) as $sql) {
+            $sql = trim(preg_replace('/^--.*$/m', '', $sql)); if ($sql !== '') $pdo->exec($sql);
+        }
+    }
     return $pdo;
 }
 function q(string $sql, array $a = []): PDOStatement { $st = db()->prepare($sql); $st->execute($a); return $st; }
