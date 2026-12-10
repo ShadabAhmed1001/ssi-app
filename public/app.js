@@ -52,6 +52,7 @@ async function start() {
 async function load() {
   try { ME = await get('me'); } catch (e) { view(h('p', { class: 'center pad' }, 'Could not reach the server. Check the internet and try again.')); return; }
   brand(ME.brand || {});
+  if (!ME.user && ME.setup_needed) return setupPage();
   if (!ME.user) return signinPage();
   if (ME.user.status !== 'active' || !ME.perms) return waitPage();
   $('#bar').hidden = false; $('#who').textContent = (ME.user.name || ME.user.email) + ' · ' + ME.factory.name;
@@ -110,6 +111,22 @@ async function msReturn(frag) {
   if (!want || frag.get('state') !== want) { toast('That sign-in was not started here. Try again.', true); return; }
   try { await post('signin_ms', { id_token: frag.get('id_token'), factory: fac }); localStorage.setItem('hl_factory', fac); }
   catch (e) { toast(e.message, true); }
+}
+// first visit to a fresh server: the setup code from the server's config makes the first factory and its owner (who is also the seller)
+function setupPage() {
+  $('#bar').hidden = true;
+  const f = { code: h('input', { autocomplete: 'off' }), factory_name: h('input', { placeholder: 'e.g. S. S. International' }), slug: h('input', { placeholder: 'e.g. ssi', autocapitalize: 'none' }),
+    owner_email: h('input', { type: 'email', placeholder: 'your Microsoft account email' }), owner_name: h('input') };
+  const lab = (t, e, n) => h('label', { class: 'f' }, h('span', {}, t), e, n ? h('span', { class: 'small muted' }, n) : null);
+  const go = h('button', {}, 'Set up');
+  go.addEventListener('click', busy(go, async () => {
+    const b = {}; for (const [k, e] of Object.entries(f)) b[k] = e.value.trim(); b.slug = b.slug.toLowerCase();
+    await post('setup', b); localStorage.setItem('hl_factory', b.slug); toast('Set up. Now sign in with ' + b.owner_email); await load();
+  }));
+  view(h('div', { class: 'signin' }, h('img', { class: 'logo', src: 'logo.svg', alt: '' }), h('h1', {}, 'Set up ' + ((ME.brand || {}).brand_name || 'Hidelogic')),
+    h('p', { class: 'tag' }, 'One time only, on a new server.'),
+    h('div', { class: 'card' }, lab('Setup code', f.code, 'From the server\'s setup file'), lab('Factory name', f.factory_name), lab('Short name', f.slug, 'Small letters, numbers or -; used in links'),
+      lab('Owner\'s email', f.owner_email, 'The owner signs in with this Microsoft account'), lab('Owner\'s name', f.owner_name), go)));
 }
 function devBox(fac) {   // test servers only (the server refuses dev_signin unless its config says dev)
   const em = h('input', { placeholder: 'email' }); const btn = h('button', { class: 'sec' }, 'Test sign-in');
