@@ -1,0 +1,165 @@
+<?php
+// Hidelogic platform core: config, database, JSON replies, requests, sessions, sign-in limits, audit (piece 1, 10-Dec-2026).
+// Built from the SSI attendance server's core. Every factory's data is scoped by factory_id; see current_user().
+declare(strict_types=1);
+
+function cfg(): array {
+    static $c = null; if ($c !== null) return $c;
+    // the config file lives outside the web folders when it can (…/ssi-private/config.php in the hosting account's home),
+    // else in private/ next to the app (blocked by .htaccess; and as PHP it prints nothing even if asked for)
+    $tries = []; $home = null;
+    if (getenv('HL_CONFIG')) $tries[] = getenv('HL_CONFIG');
+    $p = __DIR__; for ($i = 0; $i < 8; $i++) { $p = dirname($p); if (basename($p) === 'domains') { $home = dirname($p) . '/hidelogic-private/config.php'; $tries[] = $home; break; } }
+    $local = __DIR__ . '/../private/config.php';
+    // first run on the server: the uploaded config moves itself out of the web folders into the account's home (mode 600)
+    if ($home && !is_file($home) && is_file($local)) {
+        if (!is_dir(dirname($home))) @mkdir(dirname($home), 0700, true);
+        if (@rename($local, $home)) @chmod($home, 0600);
+    }
+    $tries[] = $local;
+    foreach ($tries as $f) if (is_file($f)) { $c = require $f; return $c; }
+    http_response_code(500); header('Content-Type: application/json'); echo '{"error":"not configured"}'; exit;
+}
+
+function db(): PDO {
+    static $pdo = null; if ($pdo) return $pdo;
+    $d = cfg()['db'];
+    $pdo = new PDO('mysql:host=' . $d['host'] . ';port=' . ($d['port'] ?? 3306) . ';dbname=' . $d['name'] . ';charset=utf8mb4', $d['user'], $d['pass'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
+    $pdo->exec("SET time_zone = '+05:30'");
+    // first run: make the tables (schema.sql only adds what is missing)
+    if (!$pdo->query("SHOW TABLES LIKE 'factories'")->fetch()) {
+        foreach (preg_split('/;\s*\n/', (string)file_get_contents(__DIR__ . '/schema.sql')) as $sql) {
+            $sql = trim(preg_replace('/^--.*$/m', '', $sql)); if ($sql !== '') $pdo->exec($sql);
+        }
+    }
+    return $pdo;
+}
+function q(string $sql, array $a = []): PDOStatement { $st = db()->prepare($sql); $st->execute($a); return $st; }
+function rows(string $sql, array $a = []): array { return q($sql, $a)->fetchAll(); }
+function row(string $sql, array $a = []): ?array { $r = q($sql, $a)->fetch(); return $r === false ? null : $r; }
+function now(): string { return date('Y-m-d H:i:s'); }
+
+function security_headers(): void {
+    @ini_set('display_errors', '0'); header_remove('X-Powered-By');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer');
+    header('X-Frame-Options: DENY');
+    header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
+    header('Cache-Control: no-store');
+    if (!(cfg()['dev'] ?? false)) header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+}
+function out($data, int $code = 200): void { http_response_code($code); header('Content-Type: application/json; charset=utf-8'); echo json_encode($data, JSON_UNESCAPED_UNICODE); exit; }
+function fail(string $msg, int $code = 400): void { out(['error' => $msg], $code); }
+
+function client_ip(): string { return substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45); }
+// for counting wrong tries, an IPv6 address counts by its /64 (one home or phone network), IPv4 as it is
+function ip_key(): string {
+    $ip = client_ip();
+    if (strpos($ip, ':') !== false && ($b = @inet_pton($ip)) !== false) return 'ip6:' . bin2hex(substr($b, 0, 8));
+    return 'ip:' . $ip;
+}
+function audit(int $fid, ?int $uid, string $action, string $detail = ''): void {
+    q('INSERT INTO audit (factory_id, at, user_id, ip, action, detail) VALUES (?,?,?,?,?,?)', [$fid, now(), $uid, client_ip(), $action, mb_substr($detail, 0, 500)]);
+}
+
+// ---------------------------------------------------------------- requests
+// state-changing calls must be POST with a JSON body and our own header: a page on another site can't send that
+// (browsers only allow custom headers cross-site after a CORS check, which this server never grants); the Origin header,
+// when present, must be our own address
+function body(): array {
+    static $b = null; if ($b !== null) return $b;
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('POST only', 405);
+    if (($_SERVER['HTTP_X_HL'] ?? '') !== '1') fail('bad request', 403);
+    if (stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== 0) fail('bad request', 415);
+    $o = $_SERVER['HTTP_ORIGIN'] ?? '';
+    if ($o !== '' && $o !== (cfg()['origin'] ?? '')) fail('bad origin', 403);
+    $raw = file_get_contents('php://input', false, null, 0, 200000);
+    $b = json_decode((string)$raw, true);
+    if (!is_array($b)) fail('bad JSON');
+    return $b;
+}
+function str_in(array $b, string $k, int $max = 200, bool $req = true): string {
+    $v = $b[$k] ?? ''; if (!is_string($v) && !is_int($v) && !is_float($v)) fail("$k: wrong type");
+    $v = trim((string)$v); if ($req && $v === '') fail("$k is needed");
+    if (mb_strlen($v) > $max) fail("$k is too long"); return $v;
+}
+function int_in(array $b, string $k): int { $v = $b[$k] ?? null; if (!is_numeric($v) || (int)$v != $v) fail("$k: whole number needed"); return (int)$v; }
+function num_in(array $b, string $k, float $min = 0, float $max = 1e9): float { $v = $b[$k] ?? null; if (!is_numeric($v)) fail("$k: number needed"); $v = (float)$v; if ($v < $min || $v > $max) fail("$k is out of range"); return $v; }
+function date_in(array $b, string $k, bool $req = true): ?string { $v = $b[$k] ?? ''; if ($v === '' || $v === null) { if ($req) fail("$k is needed"); return null; }
+    if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || !checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4))) fail("$k: date needed"); return $v; }
+function time_in(array $b, string $k): ?string { $v = $b[$k] ?? ''; if ($v === '' || $v === null) return null;
+    if (!is_string($v) || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $v)) fail("$k: time like 09:30 needed"); return $v; }
+
+
+// ---------------------------------------------------------------- sign-in limits (by address and by email)
+function login_blocked(string $who): bool {
+    $since = date('Y-m-d H:i:s', time() - 900);
+    if ((int)row('SELECT COUNT(*) n FROM login_fails WHERE k=? AND at>?', [ip_key(), $since])['n'] >= 30) return true;
+    return (int)row('SELECT COUNT(*) n FROM login_fails WHERE k=? AND at>?', ['u:' . strtolower($who), $since])['n'] >= 5;
+}
+function login_failed(string $who): void {
+    q('INSERT INTO login_fails (k, at) VALUES (?,?),(?,?)', ['u:' . strtolower($who), now(), ip_key(), now()]);
+    q('DELETE FROM login_fails WHERE at < ?', [date('Y-m-d H:i:s', time() - 86400)]);
+    usleep(random_int(300000, 700000));
+}
+
+// ---------------------------------------------------------------- sessions
+function cookie_name(): string { return (cfg()['dev'] ?? false) ? 'hl_dev' : '__Host-hl'; }
+function session_start_for(int $uid): void {
+    $tok = bin2hex(random_bytes(32)); $exp = time() + 30 * 86400;
+    q('INSERT INTO sessions (id, user_id, created_at, last_seen, expires_at, device, ip) VALUES (?,?,?,?,?,?,?)',
+      [hash('sha256', $tok), $uid, now(), now(), date('Y-m-d H:i:s', $exp), mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 160), client_ip()]);
+    setcookie(cookie_name(), $tok, ['expires' => $exp, 'path' => '/', 'secure' => !(cfg()['dev'] ?? false), 'httponly' => true, 'samesite' => 'Strict']);
+}
+function session_end(): void {
+    $tok = $_COOKIE[cookie_name()] ?? ''; if (is_string($tok) && $tok !== '') q('DELETE FROM sessions WHERE id=?', [hash('sha256', $tok)]);
+    setcookie(cookie_name(), '', ['expires' => time() - 3600, 'path' => '/', 'secure' => !(cfg()['dev'] ?? false), 'httponly' => true, 'samesite' => 'Strict']);
+}
+// the person behind the cookie, with their factory. Pending, blocked or a switched-off factory: returned, but need_user() refuses.
+function current_user(): ?array {
+    static $u = false; if ($u !== false) return $u;
+    $tok = $_COOKIE[cookie_name()] ?? '';
+    if (!is_string($tok) || !preg_match('/^[0-9a-f]{64}$/', $tok)) return $u = null;
+    $s = row('SELECT s.id sid, s.last_seen sls, s.expires_at, u.*, f.slug f_slug, f.name f_name, f.active f_active, f.plan_id
+              FROM sessions s JOIN users u ON u.id=s.user_id JOIN factories f ON f.id=u.factory_id WHERE s.id=?', [hash('sha256', $tok)]);
+    if (!$s || strtotime($s['expires_at']) < time()) return $u = null;
+    if (strtotime($s['sls']) < time() - 14 * 86400) { q('DELETE FROM sessions WHERE id=?', [$s['sid']]); return $u = null; }
+    if (strtotime($s['sls']) < time() - 300) { q('UPDATE sessions SET last_seen=? WHERE id=?', [now(), $s['sid']]); q('UPDATE users SET last_seen=? WHERE id=?', [now(), $s['id']]); }
+    foreach (['id', 'factory_id', 'is_owner', 'is_super', 'f_active', 'plan_id'] as $k) $s[$k] = (int)$s[$k];
+    return $u = $s;
+}
+// an approved person of a factory that is switched on. Everyone else gets nothing.
+function need_user(): array {
+    $u = current_user(); if (!$u) fail('Please sign in', 401);
+    if ($u['status'] === 'pending') fail('Waiting for the owner to let you in', 403);
+    if ($u['status'] !== 'active') fail('Your access is switched off. Ask the owner.', 403);
+    if (!$u['f_active'] && !$u['is_super']) fail('This factory is switched off', 403);
+    return $u;
+}
+function need_owner(): array { $u = need_user(); if (!$u['is_owner']) fail('Only the owner can do this', 403); return $u; }
+function need_super(): array { $u = need_user(); if (!$u['is_super']) fail('Only the platform admin can do this', 403); return $u; }
+function plan_sections(int $planId): array { $p = row('SELECT sections FROM plans WHERE id=?', [$planId]); return $p ? (json_decode($p['sections'], true) ?: []) : []; }
+
+// ---------------------------------------------------------------- sign-in by a verified email (Google or Microsoft check it; piece 2)
+// A known, approved person signs in. Someone new for this factory is put in the owner's queue and gets no access until approved.
+function signin_email(string $email, string $name, string $provider, string $subject, string $slug): array {
+    $email = strtolower(trim($email));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail('That account has no usable email');
+    $f = row('SELECT * FROM factories WHERE slug=?', [$slug]); if (!$f) fail('Unknown factory', 404);
+    $u = row('SELECT * FROM users WHERE factory_id=? AND email=?', [$f['id'], $email]);
+    if (!$u) {
+        q('INSERT INTO users (factory_id, email, name, provider, subject, status, created_at) VALUES (?,?,?,?,?,\'pending\',?)', [$f['id'], $email, mb_substr($name, 0, 120), $provider, $subject, now()]);
+        $u = row('SELECT * FROM users WHERE factory_id=? AND email=?', [$f['id'], $email]);
+        audit((int)$f['id'], (int)$u['id'], 'access_asked', $email);
+    } else {
+        // the account the person first used stays theirs: a different account with the same email is refused
+        if ($u['subject'] && $u['provider'] === $provider && !hash_equals((string)$u['subject'], $subject)) { login_failed($email); fail('This email belongs to another account', 403); }
+        q('UPDATE users SET name=IF(name=\'\',?,name), provider=?, subject=COALESCE(subject,?) WHERE id=?', [mb_substr($name, 0, 120), $provider, $subject, $u['id']]);
+        if ($u['status'] === 'blocked') { audit((int)$f['id'], (int)$u['id'], 'signin_blocked'); fail('Your access is switched off. Ask the owner.', 403); }
+        if (!(int)$f['active'] && !(int)$u['is_super']) fail('This factory is switched off', 403);
+    }
+    session_start_for((int)$u['id']);
+    audit((int)$f['id'], (int)$u['id'], 'signin', $provider);
+    return ['status' => $u['status']];
+}
