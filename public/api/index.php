@@ -38,7 +38,8 @@ switch ($a) {
 case 'me':
     $u = current_user();
     $setup = !row('SELECT id FROM factories LIMIT 1');
-    $o = ['setup_needed' => $setup, 'brand' => settings_of(0), 'user' => null];
+    $o = ['setup_needed' => $setup, 'brand' => settings_of(0), 'user' => null] + ((cfg()['dev'] ?? false) ? ['dev' => true] : []);
+    $one = rows('SELECT slug FROM factories LIMIT 2'); if (count($one) === 1) $o['only_factory'] = $one[0]['slug'];   // a single-factory server needs no factory name at sign-in
     if ($u) {
         $o['user'] = ['id' => $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'status' => $u['status'], 'owner' => (bool)$u['is_owner'], 'super' => (bool)$u['is_super']];
         $o['factory'] = ['slug' => $u['f_slug'], 'name' => $u['f_name'], 'active' => (bool)$u['f_active']];

@@ -1,0 +1,290 @@
+// Hidelogic web app, piece 3 (10-Dec-2026): sign-in, waiting screen, the owner's people and their ticks, settings, seller pages.
+// Everything shown is built with textContent (never innerHTML from data). The server checks every permission again.
+'use strict';
+const API = 'api/?a=';
+let ME = null, CAT = null;
+
+// ---------- small helpers
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (v === true) e.setAttribute(k, '');
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat(9)) if (k !== null && k !== undefined && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return e;
+}
+const $ = (s) => document.querySelector(s);
+function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(t._t); t._t = setTimeout(() => (t.className = ''), bad ? 6000 : 2500); }
+async function get(a) { const r = await fetch(API + a, { credentials: 'same-origin' }); return jfail(r); }
+async function post(a, body) {
+  const r = await fetch(API + a, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-HL': '1' }, body: JSON.stringify(body || {}) });
+  return jfail(r);
+}
+async function jfail(r) {
+  let j = null; try { j = await r.json(); } catch (e) { /* not JSON */ }
+  if (!r.ok) { const m = (j && j.error) || ('The server said ' + r.status); const e = new Error(m); e.status = r.status; throw e; }
+  return j;
+}
+function busy(btn, fn) { return async (ev) => { ev && ev.preventDefault(); if (btn.disabled) return; btn.disabled = true; try { await fn(); } catch (e) { toast(e.message, true); } finally { btn.disabled = false; } }; }
+function when(s) { if (!s) return '—'; const d = new Date(s.replace(' ', 'T')); return isNaN(d) ? s : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+function view(...kids) { const m = $('#main'); m.replaceChildren(...kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false)); window.scrollTo(0, 0); }
+function brand(b) {
+  document.documentElement.style.setProperty('--c', b.brand_color || '#0F4C5C');
+  document.documentElement.style.setProperty('--a', b.brand_accent || '#C8843B');
+  document.title = b.brand_name || 'Hidelogic'; $('#bar-name').textContent = b.brand_name || 'Hidelogic';
+}
+
+// ---------- start
+addEventListener('DOMContentLoaded', start);
+addEventListener('hashchange', () => (/[#&](id_token|error)=/.test(location.hash) ? start() : route()));
+let started = false;
+async function start() {
+  if (!started) { started = true; $('#signout').addEventListener('click', async () => { try { await post('signout'); } catch (e) { /* signed out anyway */ } location.hash = ''; location.reload(); }); }
+  // coming back from Microsoft: the token is in the address after #, once
+  const frag = new URLSearchParams(location.hash.slice(1));
+  if (frag.has('id_token') || frag.has('error')) { history.replaceState(null, '', location.pathname + location.search); await msReturn(frag); }
+  await load();
+}
+async function load() {
+  try { ME = await get('me'); } catch (e) { view(h('p', { class: 'center pad' }, 'Could not reach the server. Check the internet and try again.')); return; }
+  brand(ME.brand || {});
+  if (!ME.user) return signinPage();
+  if (ME.user.status !== 'active' || !ME.perms) return waitPage();
+  $('#bar').hidden = false; $('#who').textContent = (ME.user.name || ME.user.email) + ' · ' + ME.factory.name;
+  const nav = [['home', 'Home']];
+  if (ME.perms.sections.users) nav.push(['people', 'People']);
+  if (ME.perms.sections.settings) nav.push(['settings', 'Settings']);
+  if (ME.user.super) nav.push(['seller', 'Factories']);
+  $('#nav').replaceChildren(...nav.map(([k, l]) => h('a', { href: '#/' + k, 'data-k': k }, l)));
+  route();
+}
+function route() {
+  if (!ME || !ME.perms) return;
+  const [, page, id] = location.hash.split('/');
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === (page === 'person' ? 'people' : page || 'home')));
+  const pages = { people: peoplePage, person: () => personPage(+id), settings: settingsPage, seller: sellerPage };
+  (pages[page] || homePage)().catch((e) => view(h('div', { class: 'card' }, h('p', {}, e.message))));
+}
+
+// ---------- sign-in
+const qs = new URLSearchParams(location.search);
+function factoryGuess() { return qs.get('f') || (ME && ME.only_factory) || localStorage.getItem('hl_factory') || ''; }
+function signinPage() {
+  const b = ME.brand || {};
+  const fac = h('input', { id: 'fac', value: factoryGuess(), placeholder: 'e.g. ssi', autocomplete: 'organization', autocapitalize: 'none' });
+  const needFac = !(ME && ME.only_factory) && !qs.get('f');
+  const msBtn = h('button', { class: 'ms' }, h('i', {}, h('b', { style: 'background:#f25022' }), h('b', { style: 'background:#7fba00' }), h('b', { style: 'background:#00a4ef' }), h('b', { style: 'background:#ffb900' })), 'Sign in with Microsoft');
+  msBtn.addEventListener('click', busy(msBtn, () => msStart(fac.value.trim().toLowerCase())));
+  const kids = [
+    h('img', { class: 'logo', src: 'logo.svg', alt: '' }),
+    h('h1', {}, b.brand_name || 'Hidelogic'), h('p', { class: 'tag' }, b.brand_tagline || ''),
+    h('div', { class: 'card' },
+      needFac ? h('label', { class: 'f' }, h('span', {}, 'Factory'), fac) : null,
+      msBtn,
+      h('button', { class: 'sec', disabled: true, title: 'Coming soon' }, 'Sign in with Google (coming soon)'),
+      h('p', { class: 'small muted' }, 'Use your own Microsoft account (Outlook, Hotmail or work). The first time, the owner has to let you in.')),
+  ];
+  if (ME.setup_needed) kids.push(h('p', { class: 'small muted' }, 'This server is not set up yet. Run the setup first.'));
+  if (ME.dev) kids.push(devBox(fac));
+  view(h('div', { class: 'signin' }, kids));
+  $('#bar').hidden = true;
+}
+async function msStart(factory) {
+  if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(factory)) throw new Error('Type your factory\'s short name');
+  const n = await post('nonce');
+  if (!n.microsoft) throw new Error('Microsoft sign-in is not set up on this server yet');
+  const state = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  sessionStorage.setItem('hl_state', state); sessionStorage.setItem('hl_fac', factory);
+  const p = new URLSearchParams({ client_id: n.microsoft, response_type: 'id_token', response_mode: 'fragment', scope: 'openid profile email',
+    redirect_uri: location.origin + location.pathname, nonce: n.nonce, state, prompt: 'select_account' });
+  location.assign('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?' + p);
+}
+async function msReturn(frag) {
+  const want = sessionStorage.getItem('hl_state'); const fac = sessionStorage.getItem('hl_fac');
+  sessionStorage.removeItem('hl_state');
+  if (frag.has('error')) { toast(frag.get('error_description') ? 'Microsoft: ' + frag.get('error_description').split('\n')[0] : 'Sign-in was cancelled', true); return; }
+  if (!want || frag.get('state') !== want) { toast('That sign-in was not started here. Try again.', true); return; }
+  try { await post('signin_ms', { id_token: frag.get('id_token'), factory: fac }); localStorage.setItem('hl_factory', fac); }
+  catch (e) { toast(e.message, true); }
+}
+function devBox(fac) {   // test servers only (the server refuses dev_signin unless its config says dev)
+  const em = h('input', { placeholder: 'email' }); const btn = h('button', { class: 'sec' }, 'Test sign-in');
+  btn.addEventListener('click', busy(btn, async () => { await post('dev_signin', { email: em.value, name: em.value.split('@')[0], factory: fac.value.trim().toLowerCase() }); await load(); }));
+  return h('div', { class: 'card' }, h('p', { class: 'small muted' }, 'Test server only'), em, h('p'), btn);
+}
+function waitPage() {
+  $('#bar').hidden = true;
+  const st = ME.user.status;
+  const msg = st === 'pending' ? ['Waiting for the owner', 'You have asked to use ' + ME.factory.name + '. The owner will let you in and choose what you can see. Open this page again after that.']
+    : st === 'blocked' ? ['Your access is switched off', 'Ask the owner of ' + ME.factory.name + ' if you think this is a mistake.']
+    : [ME.factory.name + ' is switched off', 'Ask the owner.'];
+  const out = h('button', { class: 'sec' }, 'Sign out'); out.addEventListener('click', () => $('#signout').click());
+  const again = h('button', {}, 'Check again'); again.addEventListener('click', busy(again, load));
+  view(h('div', { class: 'signin' }, h('img', { class: 'logo', src: 'logo.svg', alt: '' }), h('h1', {}, msg[0]), h('p', { class: 'tag' }, msg[1]),
+    h('p', { class: 'small muted' }, 'Signed in as ' + ME.user.email), h('div', { class: 'row', style: 'justify-content:center' }, again, out)));
+}
+
+// ---------- home (the production screens move here in a later piece)
+async function homePage() {
+  const cards = [h('h1', {}, ME.settings.company_name || ME.factory.name), h('p', { class: 'muted' }, (ME.brand.brand_tagline || ''))];
+  if (ME.perms.sections.users) {
+    const u = (await get('users')).users; const w = u.filter((x) => x.status === 'pending');
+    cards.push(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'People'),
+      w.length ? h('p', {}, h('span', { class: 'pill wait' }, w.length + ' waiting'), ' ', h('a', { href: '#/people' }, 'Let them in or say no'))
+        : h('p', { class: 'muted' }, 'Nobody is waiting. ', h('a', { href: '#/people' }, 'See everyone')),
+      h('p', { class: 'small muted' }, u.filter((x) => x.status === 'active').length + ' people can use the app')));
+  }
+  cards.push(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Lots, stock, purchases and the rest move here in the next steps. Until then, keep using the SSI Production app.')));
+  view(cards);
+}
+
+// ---------- people: the waiting list, everyone, and each person's ticks
+async function catalog() { return CAT || (CAT = await get('access_catalog')); }
+async function peoplePage() {
+  const [{ users }, cat] = await Promise.all([get('users'), catalog()]);
+  const owner = ME.user.owner; const canEdit = ME.perms.owner || (ME.perms.sections.users || []).includes('edit');
+  const wait = users.filter((u) => u.status === 'pending'), rest = users.filter((u) => u.status !== 'pending');
+  const tmplSel = () => h('select', {}, Object.entries(cat.templates).map(([k, t]) => h('option', { value: k }, t.label)));
+  const waitCards = wait.map((u) => {
+    const sel = tmplSel(); const yes = h('button', {}, 'Let in'); const no = h('button', { class: 'sec' }, 'Say no');
+    yes.addEventListener('click', busy(yes, async () => { const r = await post('user_approve', { id: u.id, role: sel.value }); toast((u.name || u.email) + ' can now use the app'); location.hash = '#/person/' + r.user.id; }));
+    no.addEventListener('click', busy(no, async () => { await post('user_block', { id: u.id, on: false }); toast('Said no to ' + u.email); peoplePage(); }));
+    return h('div', { class: 'card' }, h('div', { class: 'row' },
+      h('div', { class: 'grow' }, h('strong', {}, u.name || u.email), h('div', { class: 'small muted' }, u.email, ' · asked ', when(u.asked_at), ' · ', u.provider),
+        u.email_ok ? null : h('div', { class: 'small' }, h('span', { class: 'pill warn' }, 'Email not confirmed by Microsoft'), ' Make sure you know this person.')),
+      canEdit ? h('label', { class: 'small' }, 'Start as ', sel) : null, canEdit ? yes : null, owner ? no : null));
+  });
+  const list = rest.map((u) => h('div', { class: 'card' }, h('div', { class: 'row' },
+    h('div', { class: 'grow' }, h('strong', {}, u.name || u.email), ' ', u.owner ? h('span', { class: 'pill' }, 'Owner') : null, u.status === 'blocked' ? h('span', { class: 'pill off' }, 'Switched off') : null,
+      h('div', { class: 'small muted' }, u.email, u.role && !u.owner ? ' · ' + ((cat.templates[u.role] || {}).label || u.role) : '', ' · last used ', when(u.last_seen))),
+    u.owner ? null : h('a', { class: 'btn sec', href: '#/person/' + u.id, style: 'background:#fff;color:var(--c);border:1px solid var(--c)' }, owner ? 'Access' : 'See'))));
+  view(h('h1', {}, 'People'), h('p', { class: 'muted' }, 'New people sign in with their own Microsoft account and wait here until you let them in.'),
+    h('h2', {}, 'Waiting (' + wait.length + ')'), waitCards.length ? waitCards : h('p', { class: 'muted' }, 'Nobody is waiting.'),
+    h('h2', {}, 'Everyone'), list);
+}
+async function personPage(id) {
+  const [{ users }, cat] = await Promise.all([get('users'), catalog()]);
+  const u = users.find((x) => x.id === id); if (!u) throw new Error('No such person');
+  const owner = ME.user.owner, p = u.perms;
+  const on = new Set(); for (const [s, acts] of Object.entries(p.sections)) for (const a of acts) on.add(s + ':' + a);
+  const box = (key, checked, label) => h('input', { type: 'checkbox', 'data-k': key, checked: checked, disabled: !owner, 'aria-label': label });
+  const secOn = ME.sections_on || Object.keys(cat.sections);
+  const rows = Object.entries(cat.sections).filter(([s]) => secOn.includes(s)).map(([s, l]) => h('tr', {}, h('td', {}, l), cat.actions.map((a) => h('td', {}, box(s + ':' + a, on.has(s + ':' + a), l + ' ' + a)))));
+  const tbl = h('table', { class: 'ticks' }, h('thead', {}, h('tr', {}, h('th', {}, 'Section'), cat.actions.map((a) => h('th', {}, { view: 'See', add: 'Add', edit: 'Change', delete: 'Delete' }[a] || a)))), h('tbody', {}, rows));
+  // ticking add/change/delete ticks "see" too; unticking "see" clears the row (the server does the same)
+  tbl.addEventListener('change', (e) => {
+    const [s, a] = e.target.dataset.k.split(':'); const q = (x) => tbl.querySelector(`[data-k="${s}:${x}"]`);
+    if (a !== 'view' && e.target.checked) q('view').checked = true;
+    if (a === 'view' && !e.target.checked) cat.actions.forEach((x) => (q(x).checked = false));
+  });
+  const money = h('div', { class: 'checks grid2' }, Object.entries(cat.money).map(([k, l]) => h('label', {}, box('m:' + k, p.money.includes(k), l), l)));
+  const tally = h('div', { class: 'checks grid2' }, Object.entries(cat.tally).map(([k, l]) => h('label', {}, box('t:' + k, p.tally.includes(k), l), l)));
+  const own = h('label', {}, box('own', p.own_only, 'Own entries only'), 'Can change only the entries they made (others\' entries: look only)');
+  const tmpl = h('select', { disabled: !owner }, h('option', { value: '' }, 'Fill from a starting set…'), Object.entries(cat.templates).map(([k, t]) => h('option', { value: k }, t.label)));
+  tmpl.addEventListener('change', () => {
+    const t = cat.templates[tmpl.value]; if (!t) return;
+    document.querySelectorAll('[data-k]').forEach((b) => { if (b.type === 'checkbox') b.checked = false; });
+    for (const [s, acts] of Object.entries(t.sections)) for (const a of acts) { const b = document.querySelector(`[data-k="${s}:${a}"]`); if (b) b.checked = true; if (a !== 'view') { const v = document.querySelector(`[data-k="${s}:view"]`); if (v) v.checked = true; } }
+    t.money.forEach((k) => (document.querySelector(`[data-k="m:${k}"]`).checked = true));
+    t.tally.forEach((k) => (document.querySelector(`[data-k="t:${k}"]`).checked = true));
+    document.querySelector('[data-k="own"]').checked = !!t.own_only;
+    toast('Filled from "' + t.label + '". Press Save to keep it.');
+  });
+  const collect = () => {
+    const o = { sections: {}, money: [], tally: [], own_only: false };
+    document.querySelectorAll('#main input[type=checkbox][data-k]').forEach((b) => {
+      if (!b.checked) return; const k = b.dataset.k;
+      if (k === 'own') o.own_only = true; else if (k.startsWith('m:')) o.money.push(k.slice(2)); else if (k.startsWith('t:')) o.tally.push(k.slice(2));
+      else { const [s, a] = k.split(':'); (o.sections[s] = o.sections[s] || []).push(a); }
+    });
+    return o;
+  };
+  const save = h('button', {}, 'Save'); save.addEventListener('click', busy(save, async () => { await post('user_update', { id: u.id, perms: collect(), role: tmpl.value || undefined }); toast('Saved. ' + (u.name || u.email) + ' sees the change next time the app loads.'); }));
+  const blocked = u.status === 'blocked';
+  const sw = h('button', { class: blocked ? '' : 'warn' }, blocked ? 'Switch back on' : 'Switch off now');
+  sw.addEventListener('click', busy(sw, async () => { await post('user_block', { id: u.id, on: blocked }); toast(blocked ? 'Switched back on' : 'Switched off. They are signed out everywhere.'); personPage(id); }));
+  view(h('p', {}, h('a', { href: '#/people' }, '← People')),
+    h('div', { class: 'row' }, h('div', { class: 'grow' }, h('h1', {}, u.name || u.email), h('div', { class: 'muted small' }, u.email, ' · ', u.status === 'blocked' ? 'switched off' : 'can use the app', ' · let in ', when(u.approved_at))), owner ? tmpl : null),
+    owner ? null : h('p', { class: 'muted' }, 'Only the owner can change access.'),
+    h('h2', {}, 'What they can use'), h('div', { class: 'scroll' }, tbl),
+    h('h2', {}, 'Money they can see'), h('p', { class: 'small muted' }, 'Untick these to hide rates, amounts and profit from this person everywhere in the app.'), money,
+    h('h2', {}, 'Tally'), tally,
+    h('h2', {}, 'Their own entries'), h('div', { class: 'checks' }, own),
+    owner ? h('div', { class: 'save-bar' }, save, h('span', { class: 'grow' }), sw) : null);
+}
+
+// ---------- settings (every setting comes from the server's catalogue, so new ones appear here by themselves)
+async function settingsPage() {
+  const [{ values, catalog: c }, cat] = await Promise.all([get('settings'), catalog()]);
+  const canEdit = ME.perms.owner || (ME.perms.sections.settings || []).includes('edit');
+  const groups = {}; for (const [k, d] of Object.entries(c)) (groups[d.group] = groups[d.group] || []).push([k, d]);
+  const inputs = {};
+  const field = (k, d) => {
+    const v = values[k]; let el;
+    if (k === 'sections_off') {
+      el = h('div', { class: 'checks grid2' }, Object.entries(cat.sections).map(([s, l]) => h('label', {}, h('input', { type: 'checkbox', value: s, checked: v.includes(s), disabled: !canEdit }), l)));
+      inputs[k] = () => [...el.querySelectorAll('input:checked')].map((i) => i.value);
+      return h('div', { class: 'f' }, h('span', { class: 'small muted' }, d.label), el);
+    }
+    if (d.type === 'bool') { el = h('input', { type: 'checkbox', checked: !!v, disabled: !canEdit }); inputs[k] = () => el.checked; return h('div', { class: 'checks' }, h('label', {}, el, d.label)); }
+    if (d.type === 'choice') { el = h('select', { disabled: !canEdit }, d.choices.map((x) => h('option', { value: x, selected: x === v }, x))); inputs[k] = () => el.value; }
+    else if (d.type === 'list') { el = h('textarea', { disabled: !canEdit, placeholder: 'One per line' }); el.value = (v || []).join('\n'); inputs[k] = () => el.value.split('\n').map((x) => x.trim()).filter(Boolean); }
+    else if (d.type === 'int') { el = h('input', { type: 'number', value: v, disabled: !canEdit }); inputs[k] = () => el.value; }
+    else if (d.type === 'time') { el = h('input', { type: 'time', value: v, disabled: !canEdit }); inputs[k] = () => el.value; }
+    else { el = h('input', { value: v, disabled: !canEdit }); inputs[k] = () => el.value; }
+    return h('label', { class: 'f' }, h('span', {}, d.label), el);
+  };
+  const save = h('button', {}, 'Save settings');
+  save.addEventListener('click', busy(save, async () => {
+    const vals = {}; for (const [k, f] of Object.entries(inputs)) { const x = f(); if (JSON.stringify(x) !== JSON.stringify(values[k]) && !(c[k].type === 'int' && +x === values[k])) vals[k] = x; }
+    if (!Object.keys(vals).length) return toast('Nothing changed');
+    await post('settings_save', { values: vals }); toast('Saved'); settingsPage();
+  }));
+  view(h('h1', {}, 'Settings'), h('p', { class: 'muted' }, canEdit ? 'Change anything here; the app follows it.' : 'You can look at these. Only people allowed can change them.'),
+    Object.entries(groups).map(([g, list]) => h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, g), h('div', { class: 'grid2' }, list.map(([k, d]) => field(k, d))))),
+    canEdit ? h('div', { class: 'save-bar' }, save) : null);
+}
+
+// ---------- seller: factories, plans, brand
+async function sellerPage() {
+  const [{ factories, plans }, cat] = await Promise.all([get('factories'), catalog()]);
+  const facCards = factories.map((f) => {
+    const reason = h('input', { placeholder: 'Reason (e.g. payment due)', style: 'max-width:240px' });
+    const b = h('button', { class: +f.active ? 'warn' : '' }, +f.active ? 'Switch off' : 'Switch on');
+    b.addEventListener('click', busy(b, async () => { await post('factory_switch', { id: f.id, on: !+f.active, reason: reason.value }); toast(+f.active ? f.name + ' switched off' : f.name + ' switched on'); sellerPage(); }));
+    return h('div', { class: 'card' }, h('div', { class: 'row' },
+      h('div', { class: 'grow' }, h('strong', {}, f.name), ' ', +f.active ? null : h('span', { class: 'pill off' }, 'Off' + (f.off_reason ? ': ' + f.off_reason : '')),
+        h('div', { class: 'small muted' }, 'Link: ', location.origin + location.pathname + '?f=' + f.slug, ' · plan ', f.plan, ' · ', f.people, ' people', +f.waiting ? ' · ' + f.waiting + ' waiting' : '')),
+      +f.active ? reason : null, b));
+  });
+  // add a factory
+  const nf = { name: h('input'), slug: h('input', { placeholder: 'short, for links: e.g. abc-tannery' }), owner_email: h('input', { type: 'email' }), owner_name: h('input'),
+    plan_id: h('select', {}, plans.filter((p) => +p.active).map((p) => h('option', { value: p.id }, p.name + ' (' + p.max_users + ' people)'))) };
+  const add = h('button', {}, 'Add factory');
+  add.addEventListener('click', busy(add, async () => { const b = {}; for (const [k, e] of Object.entries(nf)) b[k] = k === 'plan_id' ? +e.value : e.value.trim(); await post('factory_add', b); toast('Added. Its owner can now sign in with ' + b.owner_email); sellerPage(); }));
+  const lab = (t, e) => h('label', { class: 'f' }, h('span', {}, t), e);
+  // plans
+  const planCard = (p) => {
+    const secs = p ? JSON.parse(p.sections) : Object.keys(cat.sections);
+    const name = h('input', { value: p ? p.name : '' }), max = h('input', { type: 'number', value: p ? p.max_users : 10 });
+    const off = h('input', { type: 'checkbox', checked: p && !+p.active });
+    const boxes = h('div', { class: 'checks grid2' }, Object.entries(cat.sections).map(([s, l]) => h('label', {}, h('input', { type: 'checkbox', value: s, checked: secs.includes(s) }), l)));
+    const sv = h('button', { class: p ? 'sec' : '' }, p ? 'Save plan' : 'Add plan');
+    sv.addEventListener('click', busy(sv, async () => { await post('plan_save', { id: p ? +p.id : undefined, name: name.value, max_users: +max.value, sections: [...boxes.querySelectorAll('input:checked')].map((i) => i.value), off: off.checked }); toast('Plan saved'); sellerPage(); }));
+    return h('div', { class: 'card' }, h('div', { class: 'grid2' }, lab('Plan name', name), lab('People allowed', max)), h('h3', {}, 'Sections included'), boxes,
+      p ? h('div', { class: 'checks' }, h('label', {}, off, 'Not offered to new factories')) : null, sv);
+  };
+  // brand
+  const br = ME.brand; const bi = {}; const bf = [['brand_name', 'Product name'], ['brand_tagline', 'Tagline'], ['brand_color', 'Main colour'], ['brand_accent', 'Accent colour']];
+  const bsave = h('button', {}, 'Save brand');
+  bsave.addEventListener('click', busy(bsave, async () => { const v = {}; for (const [k] of bf) v[k] = bi[k].value.trim(); const r = await post('brand_save', { values: v }); ME.brand = r.brand; brand(r.brand); toast('Brand saved'); }));
+  view(h('h1', {}, 'Factories'), h('p', { class: 'muted' }, 'Only you (the seller) see this page.'),
+    facCards,
+    h('h2', {}, 'Add a factory'), h('div', { class: 'card' }, h('div', { class: 'grid2' }, lab('Factory name', nf.name), lab('Short name', nf.slug), lab('Owner\'s email (Microsoft account)', nf.owner_email), lab('Owner\'s name', nf.owner_name), lab('Plan', nf.plan_id)), add),
+    h('h2', {}, 'Plans'), plans.map(planCard), h('h3', {}, 'New plan'), planCard(null),
+    h('h2', {}, 'Brand'), h('div', { class: 'card' }, h('div', { class: 'grid2' }, bf.map(([k, l]) => lab(l, (bi[k] = h('input', { value: br[k] || '', type: k.includes('color') || k.includes('accent') ? 'color' : 'text' }))))), bsave));
+}
