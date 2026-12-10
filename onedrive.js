@@ -388,6 +388,27 @@
   function kick(ms) { clearTimeout(kickT); kickT = setTimeout(() => sync("change"), ms == null ? 2500 : ms); }
   const device = (() => { let d = lsGet("ssi-device", ""); if (!d) { d = Math.random().toString(36).slice(2, 8); lsSet("ssi-device", d); } return d; })();
 
+  // the file Excel's Import from phone reads (phone-entries-<phone>.csv). Written right after this phone's changes are sent too (v262, 10-Dec-2026):
+  // a bill saved just before the app was closed reached OneDrive but not this file, because the rest of the sync never ran (Chemgems 4605)
+  async function csvOut(tok, H, rec, fresh) {
+    const c = cfg(), app = c.entriesFolder + "/app", appMode = !!rec && rec.mode === "app";
+    // app mode: Excel is the backup copy, so every entry since the switch that Excel hasn't taken goes in the file (app/excel-mirror.json lists what it took)
+    let mirror = null;
+    if (appMode && H.mirrorBehind) {
+      if (fresh) { try { const mi = await g("GET", itemUrl(app + "/excel-mirror.json"), null, "", tok);
+        if (mi && mi.eTag !== meta.mirTag) { const o = JSON.parse((await (await download(mi, tok)).text()).replace(/^\uFEFF/, "")); await setMeta("mirDone", o.done || []); await setMeta("mirAt", o.at || ""); await setMeta("mirTag", mi.eTag); } } catch (e) { /* not written yet */ } }
+      mirror = { since: rec.since || "", done: new Set(meta.mirDone || []) };
+      if (H.mirrorSet) H.mirrorSet(mirror);
+      await setMeta("mirBehind", H.mirrorBehind(mirror));
+    }
+    const nP = mirror ? H.mirrorBehind(mirror).n : H.pending(), name = c.entriesFolder + "/phone-entries-" + device + ".csv";
+    if (nP > 0) {
+      const text = await H.exportCsv(mirror || undefined);
+      // put it back if Excel's Import from phone moved it to Done but some entries are still waiting
+      const there = text === meta.lastCsv ? await g("GET", itemUrl(name), null, "", tok) : null;
+      if (text !== meta.lastCsv || !there) { await g("PUT", itemUrl(name) + ":/content", text, "text/csv", tok); await setMeta("lastCsv", text); }
+    } else if (meta.lastCsv && fresh) { await g("DELETE", itemUrl(name), null, "", tok); await setMeta("lastCsv", undefined); }
+  }
   async function sync(why) {
     if (syncing) { again = true; return; }
     if (!configured()) { setStatus("Saved on this phone · send entries with Send to Excel · get Excel data with Update from Excel", ""); return; }
@@ -399,7 +420,7 @@
       const c = cfg(), app = c.entriesFolder + "/app";
       // 1. send this phone's changes; a file another phone changed since this phone last saw it is read first, and the newer one wins
       //    (shared settings such as invset are joined, not replaced) — four phones at once (23-Nov-2026)
-      const tags0 = meta.etags || {};
+      const tags0 = meta.etags || {}, sent = Object.keys(dirty()).some((k) => k.startsWith("entries/"));
       for (const k of Object.keys(dirty())) {
         const [cn, id] = k.split("/"); let v = col(cn)[id], skip = false;
         const path = app + "/" + cn + "/" + id + ".json";
@@ -413,6 +434,8 @@
         const d = Object.assign({}, dirty()); delete d[k]; await setMeta("dirty", d);
       }
       await setMeta("etags", tags0);
+      // the Excel file at once when entries were just sent: the app may be closed before the rest of the sync runs
+      if (sent) { try { const H0 = window.__ssiHooks; if (H0 && H0.ready()) await csvOut(tok, H0, await readRecords(tok), false); } catch (e) { /* the full step below tries again */ } }
       if (me.id !== "local" && (col("people")[me.id] || {}).name !== me.name) await write("people", me.id, { name: me.name, _at: new Date().toISOString() });
       // 2. get other phones' changes
       const tags = meta.etags || {};
@@ -487,24 +510,7 @@
           }
         }
         // 4. pending entries as a file for Excel's Import from phone
-        // records kept by the app: nothing goes to Excel any more
-        let recApp = false; try { recApp = localStorage.getItem("ssi-records") === "app"; } catch (e) { /* default */ }
-        // app mode: Excel is the backup copy, so every entry since the switch that Excel hasn't taken goes in the file (app/excel-mirror.json lists what it took)
-        let mirror = null;
-        if (appMode && H.mirrorBehind) {
-          try { const mi = await g("GET", itemUrl(app + "/excel-mirror.json"), null, "", tok);
-            if (mi && mi.eTag !== meta.mirTag) { const o = JSON.parse((await (await download(mi, tok)).text()).replace(/^\uFEFF/, "")); await setMeta("mirDone", o.done || []); await setMeta("mirAt", o.at || ""); await setMeta("mirTag", mi.eTag); } } catch (e) { /* Excel hasn't written it yet */ }
-          mirror = { since: rec.since || "", done: new Set(meta.mirDone || []) };
-          if (H.mirrorSet) H.mirrorSet(mirror);
-          await setMeta("mirBehind", H.mirrorBehind(mirror));
-        }
-        const nP = mirror ? H.mirrorBehind(mirror).n : H.pending(), name = c.entriesFolder + "/phone-entries-" + device + ".csv";
-        if (nP > 0) {
-          const text = await H.exportCsv(mirror || undefined);
-          // put it back if Excel's Import from phone moved it to Done but some entries are still waiting
-          const there = text === meta.lastCsv ? await g("GET", itemUrl(name), null, "", tok) : null;
-          if (text !== meta.lastCsv || !there) { await g("PUT", itemUrl(name) + ":/content", text, "text/csv", tok); await setMeta("lastCsv", text); }
-        } else if (meta.lastCsv) { await g("DELETE", itemUrl(name), null, "", tok); await setMeta("lastCsv", undefined); }
+        await csvOut(tok, H, rec, true);
         // what Excel's automatic import last did (excel-status.json, written by the workbook)
         try { const xs = await g("GET", itemUrl(c.entriesFolder + "/excel-status.json"), null, "", tok);
           if (xs && xs.eTag !== meta.xsTag) { await setMeta("excelStatus", await (await download(xs, tok)).json()); await setMeta("xsTag", xs.eTag); } } catch (e) { /* not set up yet */ }
