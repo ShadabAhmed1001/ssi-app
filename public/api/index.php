@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__ . '/../../lib/core.php';
 require __DIR__ . '/../../lib/perms.php';
 require __DIR__ . '/../../lib/settings.php';
+require __DIR__ . '/../../lib/idtoken.php';
 
 date_default_timezone_set('Asia/Kolkata');
 security_headers();
@@ -20,7 +21,7 @@ function slug_in(array $b, string $k): string { $s = strtolower(str_in($b, $k, 4
 function email_in(array $b, string $k): string { $e = strtolower(str_in($b, $k, 190)); if (!filter_var($e, FILTER_VALIDATE_EMAIL)) fail("$k: an email address needed"); return $e; }
 function user_out(array $r): array {
     return ['id' => (int)$r['id'], 'email' => $r['email'], 'name' => $r['name'], 'status' => $r['status'], 'role' => $r['role'],
-            'owner' => (bool)$r['is_owner'], 'perms' => perms_clean(json_decode((string)$r['perms'], true)), 'provider' => $r['provider'],
+            'owner' => (bool)$r['is_owner'], 'email_ok' => (bool)$r['email_ok'], 'perms' => perms_clean(json_decode((string)$r['perms'], true)), 'provider' => $r['provider'],
             'asked_at' => $r['created_at'], 'approved_at' => $r['approved_at'], 'last_seen' => $r['last_seen']];
 }
 function same_factory_user(array $me, int $id): array {   // the person changed must be in the caller's own factory
@@ -68,7 +69,15 @@ case 'setup':   // once, on a fresh server: the setup code from the config makes
 case 'dev_signin':   // tests only: stands in for Google/Microsoft until piece 2 checks their sign-in tokens
     if (!(cfg()['dev'] ?? false)) fail('unknown', 404);
     $b = body();
-    out(signin_email(email_in($b, 'email'), str_in($b, 'name', 120, false), 'dev', str_in($b, 'subject', 190, false) ?: 'dev-' . str_in($b, 'email', 190), slug_in($b, 'factory')));
+    out(signin_email(email_in($b, 'email'), str_in($b, 'name', 120, false), 'dev', str_in($b, 'subject', 190, false) ?: 'dev-' . strtolower(str_in($b, 'email', 190)), slug_in($b, 'factory'), empty($b['unverified'])));
+
+case 'nonce':        // step 1 of signing in: a one-time number for the provider's token (kept in a cookie for 10 minutes)
+    body(); out(['nonce' => nonce_new(), 'microsoft' => cfg()['microsoft']['client_id'] ?? null, 'google' => cfg()['google']['client_id'] ?? null]);
+
+case 'signin_ms':    // step 2: the Microsoft id_token from the sign-in page; the server checks it before anything else
+    $b = body();
+    [$email, $name, $sub, $ok] = ms_identity(str_in($b, 'id_token', 8000));
+    out(signin_email($email, $name, 'microsoft', $sub, slug_in($b, 'factory'), $ok));
 
 case 'signout':
     body(); session_end(); out(['ok' => true]);

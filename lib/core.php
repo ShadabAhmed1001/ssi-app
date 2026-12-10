@@ -141,21 +141,29 @@ function need_owner(): array { $u = need_user(); if (!$u['is_owner']) fail('Only
 function need_super(): array { $u = need_user(); if (!$u['is_super']) fail('Only the platform admin can do this', 403); return $u; }
 function plan_sections(int $planId): array { $p = row('SELECT sections FROM plans WHERE id=?', [$planId]); return $p ? (json_decode($p['sections'], true) ?: []) : []; }
 
-// ---------------------------------------------------------------- sign-in by a verified email (Google or Microsoft check it; piece 2)
-// A known, approved person signs in. Someone new for this factory is put in the owner's queue and gets no access until approved.
-function signin_email(string $email, string $name, string $provider, string $subject, string $slug): array {
-    $email = strtolower(trim($email));
+// ---------------------------------------------------------------- sign-in (Microsoft and Google check the person; see lib/idtoken.php)
+// A known, approved person signs in. Someone new for this factory waits in the owner's queue with no access until approved.
+// Each person is tied to their account's own id at the first sign-in, so a different account with the same email can't get in.
+// An email the provider did not vouch for may ask for access (the owner sees that), but can never open an existing person.
+function signin_email(string $email, string $name, string $provider, string $subject, string $slug, bool $verified = true): array {
+    $email = strtolower(trim($email)); $col = ['microsoft' => 'ms_sub', 'google' => 'g_sub', 'dev' => 'dev_sub'][$provider] ?? null;
+    if (!$col) fail('unknown', 404);
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail('That account has no usable email');
+    if (login_blocked($email)) fail('Too many tries. Wait 15 minutes.', 429);
     $f = row('SELECT * FROM factories WHERE slug=?', [$slug]); if (!$f) fail('Unknown factory', 404);
-    $u = row('SELECT * FROM users WHERE factory_id=? AND email=?', [$f['id'], $email]);
+    // the same account signing in again, found by its own id (the email on it may have changed)
+    $u = row("SELECT * FROM users WHERE factory_id=? AND $col=?", [$f['id'], $subject]) ?: row('SELECT * FROM users WHERE factory_id=? AND email=?', [$f['id'], $email]);
     if (!$u) {
-        q('INSERT INTO users (factory_id, email, name, provider, subject, status, created_at) VALUES (?,?,?,?,?,\'pending\',?)', [$f['id'], $email, mb_substr($name, 0, 120), $provider, $subject, now()]);
-        $u = row('SELECT * FROM users WHERE factory_id=? AND email=?', [$f['id'], $email]);
-        audit((int)$f['id'], (int)$u['id'], 'access_asked', $email);
+        q("INSERT INTO users (factory_id, email, name, provider, $col, email_ok, status, created_at) VALUES (?,?,?,?,?,?,'pending',?)", [$f['id'], $email, mb_substr($name, 0, 120), $provider, $subject, $verified ? 1 : 0, now()]);
+        $u = row("SELECT * FROM users WHERE factory_id=? AND $col=?", [$f['id'], $subject]);
+        audit((int)$f['id'], (int)$u['id'], 'access_asked', $email . ($verified ? '' : ' (email not vouched)'));
     } else {
-        // the account the person first used stays theirs: a different account with the same email is refused
-        if ($u['subject'] && $u['provider'] === $provider && !hash_equals((string)$u['subject'], $subject)) { login_failed($email); fail('This email belongs to another account', 403); }
-        q('UPDATE users SET name=IF(name=\'\',?,name), provider=?, subject=COALESCE(subject,?) WHERE id=?', [mb_substr($name, 0, 120), $provider, $subject, $u['id']]);
+        if ($u[$col] === null || $u[$col] === '') {
+            // first sign-in with this provider for a person found by email: only when the provider vouches for the email
+            if (!$verified) { login_failed($email); audit((int)$f['id'], (int)$u['id'], 'signin_unverified', $provider); fail('This account\'s email is not confirmed by ' . ucfirst($provider) . '. Sign in with the account the owner added, or ask the owner.', 403); }
+            q("UPDATE users SET $col=? WHERE id=?", [$subject, $u['id']]);
+        } elseif (!hash_equals((string)$u[$col], $subject)) { login_failed($email); audit((int)$f['id'], (int)$u['id'], 'signin_other_account', $provider); fail('This email belongs to another account', 403); }
+        q('UPDATE users SET name=IF(name=\'\',?,name), provider=? WHERE id=?', [mb_substr($name, 0, 120), $provider, $u['id']]);
         if ($u['status'] === 'blocked') { audit((int)$f['id'], (int)$u['id'], 'signin_blocked'); fail('Your access is switched off. Ask the owner.', 403); }
         if (!(int)$f['active'] && !(int)$u['is_super']) fail('This factory is switched off', 403);
     }

@@ -23,8 +23,11 @@ CREATE TABLE IF NOT EXISTS users (
   factory_id INT NOT NULL,
   email VARCHAR(190) NOT NULL,
   name VARCHAR(120) NOT NULL DEFAULT '',
-  provider VARCHAR(20) NOT NULL DEFAULT '',   -- google | microsoft (how they last signed in)
-  subject VARCHAR(190) NULL,                  -- the provider's own id for this person
+  provider VARCHAR(20) NOT NULL DEFAULT '',   -- google | microsoft | dev: how they last signed in
+  ms_sub VARCHAR(120) NULL,                   -- Microsoft tenant:object id, fixed at the first sign-in
+  g_sub VARCHAR(120) NULL,                    -- Google 'sub', fixed at the first sign-in
+  dev_sub VARCHAR(190) NULL,                  -- tests only
+  email_ok TINYINT NOT NULL DEFAULT 1,        -- 0: the provider did not vouch for this email (shown to the owner before approving)
   status VARCHAR(12) NOT NULL DEFAULT 'pending', -- pending | active | blocked
   is_owner TINYINT NOT NULL DEFAULT 0,        -- the factory's owner: everything, always
   is_super TINYINT NOT NULL DEFAULT 0,        -- the seller (platform admin): factories and plans
