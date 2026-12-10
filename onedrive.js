@@ -514,6 +514,9 @@
         // what Excel's automatic import last did (excel-status.json, written by the workbook)
         try { const xs = await g("GET", itemUrl(c.entriesFolder + "/excel-status.json"), null, "", tok);
           if (xs && xs.eTag !== meta.xsTag) { await setMeta("excelStatus", await (await download(xs, tok)).json()); await setMeta("xsTag", xs.eTag); } } catch (e) { /* not set up yet */ }
+        // the Tally helper on the PC (v264): once it posts in place of Excel ("live"), its last run is what matters, not Excel's
+        try { const hs = await g("GET", itemUrl(c.entriesFolder + "/app/helper-out/helper-status.json"), null, "", tok);
+          if (hs && hs.eTag !== meta.hsTag) { const o = JSON.parse((await (await download(hs, tok)).text()).replace(/^\uFEFF/, "")); await setMeta("helperSt", { mode: o.mode || "", at: o.at || "", tally: !!o.tally, open: !!o.company_open, warning: o.warning || "" }); await setMeta("hsTag", hs.eTag); } } catch (e) { /* no helper yet */ }
       }
       // 5. this phone's daily backup: <entries folder>/app/backups/<day>_<phone>_<name>.json, the last 30 kept per phone
       if (H && H.backupBody) {
@@ -531,7 +534,12 @@
       lastErr = "";
       setStatus("Synced " + hhmm(meta.syncAt) + " · " + waitingText() + (recIsOn() ? "records kept by the app · Tally stock " + (meta.dataAt ? hhmm(meta.dataAt) : "not read yet") + (meta.mirBehind ? " · Excel backup " + (meta.mirBehind.old ? meta.mirBehind.old + " entr" + (meta.mirBehind.old === 1 ? "y" : "ies") + " behind" : "up to date") : "") : "Excel data " + (meta.dataAt ? hhmm(meta.dataAt) : "not loaded yet") + xsText()), "ok");
       // Excel's 5-minute import stopped (24-Nov-2026 16:40 to 25-Nov 11:48: invoices waited for Tally): say it loudly, and tell the app
-      { const x = meta.excelStatus, at = x && x.at ? new Date(String(x.at).replace(" ", "T")) : null, stale = at && !isNaN(at) && x.on !== false && Date.now() - at > Math.max(30, 3 * (x.every || 5)) * 60000;
+      const hl = meta.helperSt && meta.helperSt.mode === "live";
+      if (hl) { const at = new Date(String(meta.helperSt.at).replace(" ", "T")), stale = !isNaN(at) && Date.now() - at > 30 * 60000;
+        if (stale) setStatus("The Tally helper on the PC last ran at " + hhmm(at) + ": invoices and bills are not reaching Tally. Check that the office PC is on and awake.", "warn");
+        else if (meta.helperSt.warning) setStatus(meta.helperSt.warning, "warn");
+        if (H && H.excelStale) H.excelStale(stale ? at.toISOString() : "", "helper"); }
+      else { const x = meta.excelStatus, at = x && x.at ? new Date(String(x.at).replace(" ", "T")) : null, stale = at && !isNaN(at) && x.on !== false && Date.now() - at > Math.max(30, 3 * (x.every || 5)) * 60000;
         if (stale) setStatus("Excel on the PC stopped at " + hhmm(at) + ": invoices and bills are not reaching Tally. On the PC close the production workbook and open it again.", "warn");
         if (H && H.excelStale) H.excelStale(stale ? at.toISOString() : ""); }
     } catch (e) {
