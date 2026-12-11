@@ -77,6 +77,40 @@ ok('with the tick: he deletes his own entry', res(sup, [{'col': 'entries', 'id':
 ok('others learn of the delete', find(pull(acc, rev0)[0], 'entries', 's1')['data'] is None)
 ok('only his own name in people', 'error' in res(sup, [{'col': 'people', 'id': 'u-owner', 'data': {'name': 'x'}}])[0])
 
+# money packed inside entry lines (the app's l1, l2 … texts) and every real entry from the phones
+po = {'type': 'order', 'data': {'po': 'PO-77', 'customer': 'X', 'l1': 'BUFF GRAINY~^~3000~^~65~^~4107~^~195000', 'l2': 'COW~^~10~^~87~^~4107~^~870'}}
+rw = {'type': 'rework_use', 'data': {'lot': 'L545', 'l1': 'CHEM~^~FORMIC ACID~^~14~^~KG~^~96~^~1344~^~', 'l2': 'MACHINE~^~Soakback~^~5~^~~^~92~^~460~^~'}}
+cp = {'type': 'chem_purchase', 'data': {'party': 'Chemgems', 'total': 1000, 'xml': '<X/>', 'l1': 'FORMIC ACID~^~280~^~96~^~2~^~18'}}
+res(o, [{'col': 'entries', 'id': 'po77', 'data': po}, {'col': 'entries', 'id': 'rw1', 'data': rw}, {'col': 'entries', 'id': 'cp1', 'data': cp}])
+d = pull(sup)[0]
+ok('order lines: rate and amount blanked for the supervisor', find(d, 'entries', 'po77')['data']['data']['l1'] == 'BUFF GRAINY~^~3000~^~~^~4107~^~', find(d, 'entries', 'po77'))
+ok('rework lines: rate and amount blanked', find(d, 'entries', 'rw1')['data']['data']['l1'] == 'CHEM~^~FORMIC ACID~^~14~^~KG~^~~^~~^~', find(d, 'entries', 'rw1'))
+ok('chemical bill: rate, discount, total and XML gone', find(d, 'entries', 'cp1')['data']['data'] == {'party': 'Chemgems', 'l1': 'FORMIC ACID~^~280~^~~^~~^~18'}, find(d, 'entries', 'cp1'))
+da = pull(acc)[0]
+ok('office: order rate and amount kept', find(da, 'entries', 'po77')['data'] == po)
+ok('office: rework amount (a cost) blanked, rate kept', find(da, 'entries', 'rw1')['data']['data']['l1'] == 'CHEM~^~FORMIC ACID~^~14~^~KG~^~96~^~~^~')
+# the owner lets the supervisor change orders; his change keeps the rates he can't see
+p = o.get(B + 'users').json()['users']; p = [u for u in p if u['id'] == sup_id][0]['perms']; p['sections']['orders'] = ['view', 'add', 'edit']; p['own_only'] = False
+post(o, 'user_update', {'id': sup_id, 'perms': p})
+mine = find(pull(sup)[0], 'entries', 'po77')['data']; mine['data']['l1'] = mine['data']['l1'].replace('~^~3000~^~', '~^~3200~^~')
+ok('supervisor changes an order quantity', res(sup, [{'col': 'entries', 'id': 'po77', 'data': mine}])[0].get('ok'))
+ok('...rate and amount kept from before', find(pull(o)[0], 'entries', 'po77')['data']['data']['l1'] == 'BUFF GRAINY~^~3200~^~65~^~4107~^~195000', find(pull(o)[0], 'entries', 'po77'))
+# every real phone entry (293, 6-Dec copy): what the supervisor gets holds none of the numbers known to be money
+real = json.load(open('/home/claude/x/t/app/live/entries.json'))
+r = post(o, 'import', {'docs': [{'col': 'entries', 'id': 'R' + e['id'], 'data': e} for e in real]}).json()
+ok('real entries imported', r.get('added') == len(real) and not r.get('skipped'), {k: r.get(k) for k in ('added', 'same', 'skipped')})
+got = {x['id']: x['data'] for x in pull(sup)[0] if x['id'].startswith('R')}
+leak = []
+for e in real:
+    g = got.get('R' + e['id']); t = e.get('type'); dd = e.get('data') if isinstance(e.get('data'), dict) else {}
+    for k, v in dd.items():
+        if re.match(r'^l\d+$', k) and t in ('order', 'chem_purchase', 'rework_use', 'audit'):
+            idx = {'order': [2, 4], 'chem_purchase': [2, 3], 'rework_use': [4, 5], 'audit': [2, 10]}[t]
+            gl = g['data'][k].split('~^~')
+            if any(i < len(gl) and gl[i] != '' for i in idx): leak.append((t, k, g['data'][k]))
+        if re.match(r'^(rate|amount|total|xml)$', k) and k in (g.get('data') or {}): leak.append((t, k))
+ok('real entries: no rate, amount, total or bill XML left for the supervisor', not leak, leak[:5])
+
 # other factory: nothing of SSI
 a = requests.Session(); post(a, 'dev_signin', {'email': 'boss@acme.test', 'factory': 'acme'})
 ok('acme sees none of SSI', pull(a)[0] == [])
@@ -118,6 +152,17 @@ ok('office: audit money (costs) gone', one(A, 'select count(*) from chem_audits 
 ok('no staff copy holds the old admin password', b'admin_pw' not in bs and b'admin_pw' not in ba and one(S, "select count(*) from app_settings where key='admin_pw'") == 0)
 pw = R.execute("select value from app_settings where key='admin_pw'").fetchone()[0].encode()
 ok('...not even in free pages', pw not in bs and pw not in ba)
+def packed_left(c, t, col, idx):
+    n = 0
+    for (txt,) in c.execute(f'select "{col}" from {t} where "{col}" is not null and "{col}" <> ""'):
+        for ln in txt.split('~^~'):
+            f = ln.split('|'); n += sum(1 for i in idx if i < len(f) and f[i] != '')
+    return n
+ok('real data has Tally lines with prices to test', packed_left(R, 'tally_purchases', 'lines', [2, 4]) > 0 and packed_left(R, 'tally_sale_bills', 'lines', [2, 4]) > 0)
+ok('supervisor: Tally purchase and sale lines have no rate or amount', packed_left(S, 'tally_purchases', 'lines', [2, 3, 4]) == 0 and packed_left(S, 'tally_sale_bills', 'lines', [2, 3, 4]) == 0 and packed_left(S, 'tally_sale_bills', 'ledgers', [1]) == 0)
+ok('...but item names and quantities stay', packed_left(S, 'tally_purchases', 'lines', [0, 1]) == packed_left(R, 'tally_purchases', 'lines', [0, 1]))
+ok('office: Tally lines whole', packed_left(A, 'tally_purchases', 'lines', [2, 4]) == packed_left(R, 'tally_purchases', 'lines', [2, 4]))
+ok('rework costs: supervisor and office both without amounts', one(S, 'select count(*) from lot_rework_cost where amount is not null') == 0 and one(A, 'select count(*) from lot_rework_cost where amount is not null') == 0)
 # a sweep: every money-named column in the supervisor's copy is empty
 money = re.compile(r'rate|amount|^total$|cost|profit|^dr$|^cr$|^ob$|^cb$|value_short|value_excess|variance_value|payload|wage|salary', re.I)
 left = []

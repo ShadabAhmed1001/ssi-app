@@ -134,7 +134,7 @@ case 'pull':   // what changed since the phone last asked; money this person may
     foreach ($rs as $r) {
         $last = (int)$r['rev']; $d = $r['data'] === null ? null : json_decode((string)$r['data'], true);
         if ($d !== null && !may_see($me, $r['col'], $d)) continue;   // not theirs to see (as if it does not exist)
-        $docs[] = ['col' => $r['col'], 'id' => $r['id'], 'data' => $d === null ? null : strip_money($d, $hidden), 'rev' => (int)$r['rev'], 'mine' => (int)$r['made_by'] === (int)$me['id']];
+        $docs[] = ['col' => $r['col'], 'id' => $r['id'], 'data' => $d === null ? null : strip_doc($r['col'], $d, $hidden), 'rev' => (int)$r['rev'], 'mine' => (int)$r['made_by'] === (int)$me['id']];
     }
     $b = base_current($me['factory_id']);
     out(['docs' => $docs, 'rev' => $last, 'more' => $more, 'base' => $b ? ['name' => $b['name'], 'sha256' => $b['sha256'], 'bytes' => (int)$b['bytes'], 'at' => $b['made_at']] : null,
@@ -176,15 +176,17 @@ case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Ea
 case 'import':   // one time: the owner brings the records from the old app (OneDrive); as they were, no per-type checks
     $me = need_owner(); $b = body(8000000);
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 2000) fail('docs: a list of up to 2000 needed');
-    $n = 0; $same = 0;
+    $n = 0; $same = 0; $skip = [];
     db()->beginTransaction();
-    foreach ($list as $x) {
-        $col = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null);
-        if (!is_array($x['data'] ?? null)) continue;
-        $r = push_one($me, $col, $id, $x['data'], false, true); empty($r['same']) ? $n++ : $same++;
+    foreach ($list as $x) {   // a record the server can't take is listed back, not a reason to drop the others
+        $c = $x['col'] ?? null; $id = $x['id'] ?? null;
+        if (!is_string($c) || !in_array($c, SYNC_COLS, true) || !is_string($id) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $id) || !is_array($x['data'] ?? null)) { $skip[] = ['col' => is_string($c) ? $c : '', 'id' => is_string($id) ? mb_substr($id, 0, 80) : '']; continue; }
+        $r = push_one($me, $c, $id, $x['data'], false, true);
+        if (isset($r['error'])) { $skip[] = ['col' => $c, 'id' => $id, 'error' => $r['error']]; continue; }
+        empty($r['same']) ? $n++ : $same++;
     }
-    db()->commit(); audit($me['factory_id'], $me['id'], 'import', "$n new, $same same");
-    out(['ok' => true, 'added' => $n, 'same' => $same]);
+    db()->commit(); audit($me['factory_id'], $me['id'], 'import', "$n new, $same same, " . count($skip) . ' skipped');
+    out(['ok' => true, 'added' => $n, 'same' => $same, 'skipped' => $skip]);
 
 case 'hub_status':   // owner: how much is on the server
     $me = need_owner();

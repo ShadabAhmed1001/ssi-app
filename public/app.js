@@ -155,7 +155,9 @@ async function homePage() {
         : h('p', { class: 'muted' }, 'Nobody is waiting. ', h('a', { href: '#/people' }, 'See everyone')),
       h('p', { class: 'small muted' }, u.filter((x) => x.status === 'active').length + ' people can use the app')));
   }
-  cards.push(h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Lots, stock, purchases and the rest move here in the next steps. Until then, keep using the SSI Production app.')));
+  cards.push(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Production app'),
+    h('p', { class: 'muted' }, 'The SSI Production app, opened from this server. For now it still works with OneDrive as before; on the owner\'s phone it also copies every record here.'),
+    h('a', { class: 'btn', href: 'app/' }, 'Open the production app')));
   view(cards);
 }
 

@@ -40,7 +40,50 @@ const MONEY_KEYS = [
 const MONEY_COLUMNS = [
     'machinery' => ['cow' => 'costs', 'calf' => 'costs', 'buff' => 'costs', 'goat' => 'costs'],
     'app_tally' => ['payload' => 'invoice_amounts', 'total' => 'invoice_amounts'],
+    'lot_rework_cost' => ['amount' => 'costs'],
 ];
+// money packed inside a text: entry lines l1, l2, … are fields joined by ~^~ (the app's own format); field number => tick
+const PACKED_ENTRY = [
+    'order' => [2 => 'rates', 4 => 'invoice_amounts'],                 // item, qty, rate, hsn, amount
+    'chem_purchase' => [2 => 'rates', 3 => 'rates'],                   // name, qty, rate, discount, gst
+    'rework_use' => [4 => 'rates', 5 => 'costs'],                      // kind, item, qty, unit, rate, amount, note
+    'audit' => [2 => 'rates', 10 => 'costs'],                          // name, pack, rate, book, late, full, loose, recv, counted, diff, value, …
+];
+// base-data texts: lines joined by ~^~, fields by |
+const PACKED_COLUMNS = [
+    'tally_purchases' => ['lines' => [2 => 'rates', 3 => 'rates', 4 => 'invoice_amounts']],
+    'tally_sale_bills' => ['lines' => [2 => 'rates', 3 => 'rates', 4 => 'invoice_amounts'], 'ledgers' => [1 => 'invoice_amounts']],
+    'tally_sales' => ['lines' => [2 => 'rates', 3 => 'rates', 4 => 'invoice_amounts'], 'ledgers' => [1 => 'invoice_amounts']],
+];
+function packed_blank(string $txt, array $rule, array $hidden, string $sep, ?string $sub = null): string {
+    $f = function (string $one) use ($rule, $hidden, $sep): string {
+        $p = explode($sep, $one);
+        foreach ($rule as $i => $m) if (isset($p[$i]) && in_array($m, $hidden, true)) $p[$i] = '';
+        return implode($sep, $p);
+    };
+    return $sub === null ? $f($txt) : implode($sub, array_map($f, explode($sub, $txt)));
+}
+// entry lines: blank the hidden fields (strip) or put back the stored ones (keep)
+function packed_entry(array $doc, array $hidden, ?array $old = null): array {
+    $rule = PACKED_ENTRY[$doc['type'] ?? ''] ?? null;
+    if (!$rule || !$hidden || !isset($doc['data']) || !is_array($doc['data'])) return $doc;
+    foreach ($doc['data'] as $k => $v) {
+        if (!is_string($k) || !preg_match('/^l\d+$/', $k) || !is_string($v)) continue;
+        if ($old === null) { $doc['data'][$k] = packed_blank($v, $rule, $hidden, '~^~'); continue; }
+        $was = $old['data'][$k] ?? null; if (!is_string($was)) continue;
+        $n = explode('~^~', $v); $o = explode('~^~', $was);
+        foreach ($rule as $i => $m) if (in_array($m, $hidden, true) && isset($o[$i])) $n[$i] = $o[$i];
+        $doc['data'][$k] = implode('~^~', $n);
+    }
+    return $doc;
+}
+// what a person receives of a record, and what is stored when they change one
+function strip_doc(string $col, $d, array $hidden) { if ($col === 'entries' && is_array($d)) $d = packed_entry($d, $hidden); return strip_money($d, $hidden); }
+function keep_doc(string $col, $new, $old, array $hidden) {
+    $new = keep_money($new, $old, $hidden);
+    if ($col === 'entries' && is_array($new) && is_array($old) && ($new['type'] ?? '') === ($old['type'] ?? '')) $new = packed_entry($new, $hidden, $old);
+    return $new;
+}
 
 // the money ticks this person lacks (empty for the owner); also the name of their stripped copy
 function money_hidden(array $u): array {
@@ -125,7 +168,7 @@ function push_one(array $u, string $col, string $id, ?array $data, bool $delete,
     if (!$import && ($why = may_change($u, $col, $delete ? [] : ($data ?? []), $old && $old['data'] !== null ? $old : null, $delete))) return ['error' => $why];
     if (!$delete) {
         $hidden = $import ? [] : money_hidden($u);
-        if ($old && $old['data'] !== null) $data = keep_money($data, json_decode((string)$old['data'], true), $hidden);
+        if ($old && $old['data'] !== null) $data = keep_doc($col, $data, json_decode((string)$old['data'], true), $hidden);
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (strlen($json) > 500000) return ['error' => 'This record is too big'];
         if ($old && $old['data'] === $json) return ['ok' => true, 'same' => true, 'rev' => (int)$old['rev']];
@@ -166,6 +209,13 @@ function base_for(array $u, array $b): string {
             if (($m && in_array($m, $hidden, true)) || key_is_money($cn, $hidden)) $set[] = '"' . str_replace('"', '""', $cn) . '"=NULL';
         }
         if ($set) $s->exec("UPDATE $qt SET " . implode(', ', $set));
+        foreach (PACKED_COLUMNS[$t] ?? [] as $cn => $rule) {   // money inside packed texts (Tally lines)
+            if (!array_intersect($rule, $hidden)) continue;
+            $has = array_column($s->query("PRAGMA table_info($qt)")->fetchAll(PDO::FETCH_ASSOC), 'name'); if (!in_array($cn, $has, true)) continue;
+            $qc = '"' . str_replace('"', '""', $cn) . '"'; $up = $s->prepare("UPDATE $qt SET $qc=? WHERE rowid=?");
+            foreach ($s->query("SELECT rowid, $qc FROM $qt WHERE $qc IS NOT NULL AND $qc<>''")->fetchAll(PDO::FETCH_NUM) as [$rid, $txt])
+                $up->execute([packed_blank((string)$txt, $rule, $hidden, '|', '~^~'), $rid]);
+        }
     }
     // never for staff: the old app's admin password and the like
     if ($s->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'")->fetch()) $s->exec("DELETE FROM app_settings WHERE key LIKE '%pw%' OR key LIKE '%pass%' OR key LIKE '%secret%' OR key LIKE '%key%'");
