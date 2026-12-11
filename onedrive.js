@@ -62,11 +62,15 @@
     const sent = Object.assign({}, meta.hubSent || {}), todo = [], gone = [];
     for (const cn of SYNCED) for (const [id, v] of Object.entries(col(cn))) { const k = cn + "/" + id, h = fnv(JSON.stringify(v)); if (sent[k] !== h) todo.push({ col: cn, id, data: v, k, h }); }
     for (const k of Object.keys(sent)) { const [cn, id] = [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)]; if (!(id in col(cn))) gone.push({ col: cn, id, deleted: true, k }); }
+    // (12-Dec-2026) a phone whose stored records opened only in part would otherwise tell the server to delete everything it is missing:
+    // many removals at once are held back and reported instead (OneDrive stays the master; the owner can look before anything goes)
+    let warn = ""; const nSent = Object.keys(sent).length;
+    if (gone.length > Math.max(20, nSent / 10)) { warn = gone.length + " records missing on this phone were not removed from Hidelogic (too many at once)"; note(warn, "hub"); gone.length = 0; }
     for (let i = 0; i < todo.length; i += 300) {
       const part = todo.slice(i, i + 300), r = await hubPost("import", { docs: part.map((x) => ({ col: x.col, id: x.id, data: x.data })) });
       const bad = new Set((r.skipped || []).map((x) => x.col + "/" + x.id));
       part.forEach((x) => { if (!bad.has(x.k)) sent[x.k] = x.h; }); await setMeta("hubSent", sent);
-      if (bad.size) hubErr = bad.size + " record(s) could not be copied";
+      if (bad.size) warn = bad.size + " record(s) could not be copied";
     }
     for (let i = 0; i < gone.length; i += 300) {
       const part = gone.slice(i, i + 300), r = await hubPost("push", { docs: part.map((x) => ({ col: x.col, id: x.id, deleted: true })) });
@@ -76,7 +80,7 @@
     if (H && recIsOn() && meta.baseName && meta.hubBase !== meta.baseName && H.baseBytes && H.baseBytes()) {
       await hubPost("base_put", H.baseBytes(), true); await setMeta("hubBase", meta.baseName);
     }
-    await setMeta("hubAt", new Date().toISOString()); await setMeta("hubN", Object.keys(sent).length); hubErr = "";
+    await setMeta("hubAt", new Date().toISOString()); await setMeta("hubN", Object.keys(sent).length); hubErr = warn;
   }
   // shared invoice settings from two phones: every party and item either phone knows, the newer value for each, the higher last number
   function joinShared(a, b) {
