@@ -39,6 +39,45 @@
   let n = 0;
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + (n++).toString(36);
   const dirty = () => meta.dirty || {};
+  // ---------- Hidelogic (v269, 11-Dec-2026) ----------
+  // When this app is served by the Hidelogic server (config.js there sets hub: true), the owner's copy is also sent to the server
+  // ("mirror": OneDrive stays the master for the trial; every record and the records base are copied, so the server can be checked
+  // against OneDrive before anyone moves). On GitHub Pages hub is not set and none of this runs.
+  const HUB = !!CFG0.hub;
+  let hubUser = null, hubErr = "";
+  const hubApi = (a) => "/api/?a=" + a;
+  async function hubMe() {
+    const r = await fetch(hubApi("me"), { credentials: "same-origin", cache: "no-store" }); const j = await r.json().catch(() => ({}));
+    hubUser = j && j.user && j.user.status === "active" ? j : null; return j;
+  }
+  async function hubPost(a, body, raw) {
+    const r = await fetch(hubApi(a), { method: "POST", credentials: "same-origin", headers: { "X-HL": "1", "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw ? body : JSON.stringify(body) });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j && j.error) || "Hidelogic said " + r.status); return j;
+  }
+  const fnv = (t) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + t.length.toString(36); };
+  async function hubMirror(H) {
+    if (!HUB) return;
+    if (!hubUser) await hubMe(); if (!hubUser) { hubErr = "not signed in to Hidelogic"; return; }
+    if (!hubUser.user.owner) { hubErr = ""; return; }   // only the owner's phone copies, for now
+    const sent = Object.assign({}, meta.hubSent || {}), todo = [], gone = [];
+    for (const cn of SYNCED) for (const [id, v] of Object.entries(col(cn))) { const k = cn + "/" + id, h = fnv(JSON.stringify(v)); if (sent[k] !== h) todo.push({ col: cn, id, data: v, k, h }); }
+    for (const k of Object.keys(sent)) { const [cn, id] = [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)]; if (!(id in col(cn))) gone.push({ col: cn, id, deleted: true, k }); }
+    for (let i = 0; i < todo.length; i += 300) {
+      const part = todo.slice(i, i + 300), r = await hubPost("import", { docs: part.map((x) => ({ col: x.col, id: x.id, data: x.data })) });
+      const bad = new Set((r.skipped || []).map((x) => x.col + "/" + x.id));
+      part.forEach((x) => { if (!bad.has(x.k)) sent[x.k] = x.h; }); await setMeta("hubSent", sent);
+      if (bad.size) hubErr = bad.size + " record(s) could not be copied";
+    }
+    for (let i = 0; i < gone.length; i += 300) {
+      const part = gone.slice(i, i + 300), r = await hubPost("push", { docs: part.map((x) => ({ col: x.col, id: x.id, deleted: true })) });
+      (r.results || []).forEach((x, j) => { if (x.ok) delete sent[part[j].k]; }); await setMeta("hubSent", sent);
+    }
+    // the records base (app mode): sent once per base, so the server's copy starts from the same data as the phones
+    if (H && recIsOn() && meta.baseName && meta.hubBase !== meta.baseName && H.baseBytes && H.baseBytes()) {
+      await hubPost("base_put", H.baseBytes(), true); await setMeta("hubBase", meta.baseName);
+    }
+    await setMeta("hubAt", new Date().toISOString()); await setMeta("hubN", Object.keys(sent).length); hubErr = "";
+  }
   // shared invoice settings from two phones: every party and item either phone knows, the newer value for each, the higher last number
   function joinShared(a, b) {
     const n = String(a._at || "") >= String(b._at || "") ? a : b, o = n === a ? b : a, mapJ = (x, y) => Object.assign({}, y || {}, x || {});
@@ -530,6 +569,8 @@
           for (const it of mine.slice(30)) await g("DELETE", itemUrl(app + "/backups/" + it.name), null, "", tok);
         }
       }
+      // 6. Hidelogic: copy to the server (owner, mirror mode); a problem there never stops the OneDrive sync
+      if (HUB) { try { await hubMirror(H); } catch (e) { hubErr = e && e.message ? e.message : String(e); } }
       await setMeta("syncAt", new Date().toISOString());
       lastErr = "";
       setStatus("Synced " + hhmm(meta.syncAt) + " · " + waitingText() + (recIsOn() ? "records kept by the app · Tally stock " + (meta.dataAt ? hhmm(meta.dataAt) : "not read yet") + (meta.mirBehind ? " · Excel backup " + (meta.mirBehind.old ? meta.mirBehind.old + " entr" + (meta.mirBehind.old === 1 ? "y" : "ies") + " behind" : "up to date") : "") : "Excel data " + (meta.dataAt ? hhmm(meta.dataAt) : "not loaded yet") + xsText()), "ok");
@@ -600,6 +641,7 @@
     w.innerHTML = `<form><span style="font-size:12px;color:var(--muted,#567)">${window.__ssiVersion ? window.__ssiVersion().replace(/</g, "&lt;") : ""}</span><strong>${({ files: "Excel files and phone entries", docs: "PDF folders", tally: "Tally files folder", account: "OneDrive sign-in" })[only] || "OneDrive"}</strong>
       ${G("account", `<div class="odst odbar ${lastSt.tone}" style="margin:0;padding:0;border:0"><span><span class="odt">${String(lastSt.text).replace(/</g, "&lt;")}</span><span class="odl">${lastLine().replace(/</g, "&lt;")}</span></span>${configured() ? `<button type="button" data-x="act">${act === "signin" ? "Sign in" : account ? "Sync now" : "Sign in"}</button>` : ""}</div>`)}
       ${G("account", account ? `<span>Signed in as ${(me.name || "").replace(/</g, "&lt;")}</span>` : "")}
+      ${G("account", HUB ? `<span style="font-size:13px">Hidelogic: ${hubUser ? "signed in as " + String(hubUser.user.name || hubUser.user.email).replace(/</g, "&lt;") + (hubUser.user.owner ? " · " + (meta.hubAt ? (meta.hubN || 0) + " records copied " + hhmm(meta.hubAt) : "not copied yet") : " (only the owner's phone copies for now)") : `<a href="/">sign in to Hidelogic</a>`}${hubErr ? ` · <span style="color:#b45309">${String(hubErr).replace(/</g, "&lt;")}</span>` : ""}</span>` : "")}
       ${G("account", f("userName", "Your name (shown on entries)"))}
       ${G("files", f("dataFolder", "Folder with the Excel workbook and database", "SSI/PRODUCTION/Leather/PROCESSES/2025-26") + f("xlsm", "Workbook file name") + f("db", "Database file name"))}
       ${G("files", f("entriesFolder", "Phone entries folder (the app puts entries here; Excel imports them on its own)", "SSI/PRODUCTION/Phone entries"))}
@@ -680,11 +722,12 @@
 
   // ---------- start ----------
   updates();
-  window.__ssiSync = { sync: () => sync("manual"), state: () => ({ meta, dirty: dirty(), account: !!account, me }) };
+  window.__ssiSync = { sync: () => sync("manual"), state: () => ({ meta, dirty: dirty(), account: !!account, me, hub: HUB ? { user: hubUser, err: hubErr } : null }), hubMirror: () => hubMirror(window.__ssiHooks) };
   document.addEventListener("DOMContentLoaded", async () => {
     ui();
     await ready;
     try { await initAuth(); } catch (e) { setStatus("Sign-in could not start: " + (e.message || e), "bad"); }
+    if (HUB) { try { await hubMe(); } catch (e) { hubErr = "Hidelogic not reachable"; } }
     const waitApp = () => new Promise((ok) => { const t0 = Date.now(), tick = () => (window.__ssiHooks && window.__ssiHooks.ready()) || Date.now() - t0 > 15000 ? ok() : setTimeout(tick, 200); tick(); });
     await waitApp();
     sync("start");
