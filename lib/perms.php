@@ -42,6 +42,14 @@ function perms_clean($p, ?array $planSections = null): array {
     $o['tally'] = array_values(array_intersect(array_keys(TALLY), (array)($p['tally'] ?? [])));
     return $o;
 }
+// (12-Dec-2026) true when every tick in $p is one $u has too: someone who may let people in can't hand out more than they have
+function perms_within(array $u, array $p): bool {
+    if (!empty($u['is_owner'])) return true;
+    $mine = perms_of($u);
+    foreach ($p['sections'] as $s => $acts) if (array_diff($acts, $mine['sections'][$s] ?? [])) return false;
+    if (array_diff($p['money'], $mine['money']) || array_diff($p['tally'], $mine['tally'])) return false;
+    return !($mine['own_only'] && !$p['own_only']);
+}
 function perms_of(array $u): array { return perms_clean(json_decode((string)($u['perms'] ?? ''), true)); }
 function can(array $u, string $section, string $act = 'view'): bool {
     if (!empty($u['is_owner'])) return true;

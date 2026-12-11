@@ -100,9 +100,19 @@ case 'user_approve':   // let a waiting person in, starting from a template; the
     $role = str_in($b, 'role', 30); if (!isset(ROLE_TEMPLATES[$role])) fail('Choose one of: ' . implode(', ', array_keys(ROLE_TEMPLATES)));
     new_plan_check($me['factory_id']);
     $p = perms_clean(ROLE_TEMPLATES[$role], plan_sections($me['plan_id']));
+    if (!perms_within($me, $p)) fail('You can only let people in with the access you have yourself. Ask the owner.', 403);
     q("UPDATE users SET status='active', role=?, perms=?, approved_by=?, approved_at=? WHERE id=?", [$role, json_encode($p), $me['id'], now(), $t['id']]);
     audit($me['factory_id'], $me['id'], 'user_approve', $t['email'] . ' as ' . $role);
     out(['ok' => true, 'user' => user_out(same_factory_user($me, (int)$t['id']))]);
+
+case 'user_remove':   // (12-Dec-2026) the owner clears a waiting request (a stranger, a mistake); people already let in are switched off with user_block instead
+    $me = need_owner(); $b = body();
+    $t = same_factory_user($me, int_in($b, 'id'));
+    if ($t['status'] !== 'pending') fail('Only waiting requests can be removed. Switch off people who are already in.');
+    q('DELETE FROM sessions WHERE user_id=?', [$t['id']]);
+    q("DELETE FROM users WHERE id=? AND status='pending'", [$t['id']]);
+    audit($me['factory_id'], $me['id'], 'user_remove', $t['email']);
+    out(['ok' => true]);
 
 case 'user_update':   // the ticks: sections and actions, money, Tally, own entries only. Only the owner changes access.
     $me = need_owner(); $b = body();
