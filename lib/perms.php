@@ -14,18 +14,18 @@ const MONEY = ['rates' => 'Rates and prices', 'costs' => 'Costs (chemical, lot, 
 const TALLY = ['invoice' => 'Send invoices to Tally', 'invoice_edit' => 'Change invoices in Tally', 'purchase' => 'Send purchase bills to Tally', 'delete' => 'Delete vouchers in Tally'];
 
 const ROLE_TEMPLATES = [
-    'office' => ['label' => 'Office and accounts',
+    'office' => ['label' => 'Office and accounts', 'short' => 'Office', 'desc' => 'Orders, purchases, sales bills and Tally. Sees rates and amounts.',
         'sections' => ['home' => ['view'], 'orders' => ['view', 'add', 'edit'], 'lots' => ['view'], 'skins' => ['view'], 'purchases' => ['view', 'add', 'edit'],
             'chemicals' => ['view'], 'dispatch' => ['view', 'add', 'edit'], 'reports' => ['view'], 'checks' => ['view']],
         'money' => ['rates', 'invoice_amounts', 'ledgers'], 'tally' => ['invoice', 'invoice_edit', 'purchase'], 'own_only' => false],
-    'supervisor' => ['label' => 'Supervisor and production',
+    'supervisor' => ['label' => 'Supervisor and production', 'short' => 'Supervisor', 'desc' => 'Lots, recipes, chemicals given and attendance. Sees no money.',
         'sections' => ['home' => ['view'], 'lots' => ['view', 'add', 'edit'], 'skins' => ['view'], 'chemicals' => ['view', 'add'],
             'recipes' => ['view', 'add', 'edit'], 'attendance' => ['view', 'add', 'edit'], 'checks' => ['view']],
         'money' => [], 'tally' => [], 'own_only' => true],
-    'store' => ['label' => 'Store and purchase',
+    'store' => ['label' => 'Store and purchase', 'short' => 'Store', 'desc' => 'Skins and chemicals in and out, and purchases. Sees rates only.',
         'sections' => ['home' => ['view'], 'skins' => ['view', 'add', 'edit'], 'purchases' => ['view', 'add', 'edit'], 'chemicals' => ['view', 'add', 'edit']],
         'money' => ['rates'], 'tally' => ['purchase'], 'own_only' => true],
-    'viewer' => ['label' => 'Look only', 'sections' => ['home' => ['view'], 'lots' => ['view'], 'orders' => ['view']], 'money' => [], 'tally' => [], 'own_only' => true],
+    'viewer' => ['label' => 'Look only', 'short' => 'Look only', 'desc' => 'Can look at lots and orders. Cannot change anything. Sees no money.', 'sections' => ['home' => ['view'], 'lots' => ['view'], 'orders' => ['view']], 'money' => [], 'tally' => [], 'own_only' => true],
 ];
 
 // keep only known keys, in a fixed shape; a plan can narrow the sections

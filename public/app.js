@@ -161,79 +161,148 @@ async function homePage() {
   view(cards);
 }
 
-// ---------- people: the waiting list, everyone, and each person's ticks
+// ---------- people: the waiting list, everyone, and what each person may do
+// (12-Dec-2026) plain choices first: Office, Supervisor, Store, Look only, each with one line saying what it means.
+// The full tick grid is still there, folded under "More", for an owner who wants to choose each tick.
 async function catalog() { return CAT || (CAT = await get('access_catalog')); }
+const ACT_ORDER = ['view', 'add', 'edit', 'delete'];
+// the same shape the server keeps (perms_clean), so a person's ticks can be compared with a choice
+function permsKey(p, secOn) {
+  const s = {};
+  for (const [k, acts] of Object.entries((p && p.sections) || {})) {
+    if (secOn && !secOn.includes(k)) continue;
+    const a = ACT_ORDER.filter((x) => (acts || []).includes(x)); if (a.length && !a.includes('view')) a.unshift('view');
+    if (a.length) s[k] = a;
+  }
+  const keys = Object.keys(s).sort();
+  return JSON.stringify([keys.map((k) => [k, s[k]]), [...((p && p.money) || [])].sort(), [...((p && p.tally) || [])].sort(), !!(p && p.own_only)]);
+}
+function choiceOf(p, cat) {
+  const secOn = ME.sections_on || Object.keys(cat.sections); const mine = permsKey(p, secOn);
+  for (const [k, t] of Object.entries(cat.templates)) if (permsKey(t, secOn) === mine) return k;
+  return null;
+}
+const tName = (cat, k) => { const t = cat.templates[k]; return t ? (t.short || t.label) : ''; };
+// four big buttons; one can be chosen. onPick(key) is called on a tap.
+function choices(cat, current, onPick, disabled) {
+  const box = h('div', { class: 'choices', role: 'radiogroup', 'aria-label': 'What can they do?' });
+  const paint = (k) => box.querySelectorAll('.choice').forEach((b) => { const on = b.dataset.k === k; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  for (const [k, t] of Object.entries(cat.templates)) {
+    const b = h('button', { class: 'choice', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-k': k, disabled: !!disabled },
+      h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'ct' }, h('b', {}, t.short || t.label), h('span', {}, t.desc || '')));
+    b.addEventListener('click', () => { paint(k); onPick(k); });
+    box.append(b);
+  }
+  paint(current);
+  box.paint = paint;
+  return box;
+}
 async function peoplePage() {
   const [{ users }, cat] = await Promise.all([get('users'), catalog()]);
   const owner = ME.user.owner; const canEdit = ME.perms.owner || (ME.perms.sections.users || []).includes('edit');
   const wait = users.filter((u) => u.status === 'pending'), rest = users.filter((u) => u.status !== 'pending');
-  const tmplSel = () => h('select', {}, Object.entries(cat.templates).map(([k, t]) => h('option', { value: k }, t.label)));
   const waitCards = wait.map((u) => {
-    const sel = tmplSel(); const yes = h('button', {}, 'Let in'); const no = h('button', { class: 'sec' }, 'Say no');
-    yes.addEventListener('click', busy(yes, async () => { const r = await post('user_approve', { id: u.id, role: sel.value }); toast((u.name || u.email) + ' can now use the app'); location.hash = '#/person/' + r.user.id; }));
-    no.addEventListener('click', busy(no, async () => { await post('user_block', { id: u.id, on: false }); toast('Said no to ' + u.email); peoplePage(); }));
-    return h('div', { class: 'card' }, h('div', { class: 'row' },
-      h('div', { class: 'grow' }, h('strong', {}, u.name || u.email), h('div', { class: 'small muted' }, u.email, ' · asked ', when(u.asked_at), ' · ', u.provider),
-        u.email_ok ? null : h('div', { class: 'small' }, h('span', { class: 'pill warn' }, 'Email not confirmed by Microsoft'), ' Make sure you know this person.')),
-      canEdit ? h('label', { class: 'small' }, 'Start as ', sel) : null, canEdit ? yes : null, owner ? no : null));
+    let pick = null;
+    const yes = h('button', { class: 'big', disabled: true }, 'Let in'); const no = h('button', { class: 'sec big' }, 'Say no');
+    const ch = choices(cat, null, (k) => { pick = k; yes.disabled = false; yes.textContent = 'Let in as ' + tName(cat, k); }, !canEdit);
+    yes.addEventListener('click', busy(yes, async () => {
+      if (!pick) throw new Error('First choose what they will do');
+      const r = await post('user_approve', { id: u.id, role: pick }); toast((u.name || u.email) + ' can now use the app as ' + tName(cat, pick)); location.hash = '#/person/' + r.user.id;
+    }));
+    no.addEventListener('click', busy(no, async () => {
+      if (!confirm('Say no to ' + (u.name || u.email) + '? They will not be able to use the app. You can switch them on later.')) return;
+      await post('user_block', { id: u.id, on: false }); toast('Said no to ' + (u.name || u.email)); peoplePage();
+    }));
+    return h('div', { class: 'card' },
+      h('strong', { class: 'pname' }, u.name || u.email), h('div', { class: 'small muted' }, u.email, ' · asked ', when(u.asked_at)),
+      u.email_ok ? null : h('p', { class: 'small' }, h('span', { class: 'pill warn' }, 'Email not confirmed by Microsoft'), ' Make sure you know this person.'),
+      canEdit ? [h('p', { class: 'q' }, 'What will they do?'), ch, h('div', { class: 'row btns' }, yes, owner ? no : null)] : h('p', { class: 'muted small' }, 'Only the owner can let people in.'));
   });
-  const list = rest.map((u) => h('div', { class: 'card' }, h('div', { class: 'row' },
-    h('div', { class: 'grow' }, h('strong', {}, u.name || u.email), ' ', u.owner ? h('span', { class: 'pill' }, 'Owner') : null, u.status === 'blocked' ? h('span', { class: 'pill off' }, 'Switched off') : null,
-      h('div', { class: 'small muted' }, u.email, u.role && !u.owner ? ' · ' + ((cat.templates[u.role] || {}).label || u.role) : '', ' · last used ', when(u.last_seen))),
-    u.owner ? null : h('a', { class: 'btn sec', href: '#/person/' + u.id, style: 'background:#fff;color:var(--c);border:1px solid var(--c)' }, owner ? 'Access' : 'See'))));
+  const list = rest.map((u) => {
+    const k = u.owner ? null : choiceOf(u.perms, cat);
+    return h(u.owner ? 'div' : 'a', { class: 'card prow', href: u.owner ? null : '#/person/' + u.id, 'aria-label': u.owner ? null : (u.name || u.email) + ', see what they can do' },
+      h('div', { class: 'grow' }, h('strong', {}, u.name || u.email), ' ',
+        u.owner ? h('span', { class: 'pill' }, 'Owner') : h('span', { class: 'pill' }, k ? tName(cat, k) : 'Own choice'),
+        u.status === 'blocked' ? [' ', h('span', { class: 'pill off' }, 'Switched off')] : null,
+        h('div', { class: 'small muted' }, u.email, ' · last used ', when(u.last_seen))),
+      u.owner ? null : h('span', { class: 'go', 'aria-hidden': 'true' }, '›'));
+  });
+  const follow = ME.settings && ME.settings.app_follows_ticks;
   view(h('h1', {}, 'People'), h('p', { class: 'muted' }, 'New people sign in with their own Microsoft account and wait here until you let them in.'),
     h('h2', {}, 'Waiting (' + wait.length + ')'), waitCards.length ? waitCards : h('p', { class: 'muted' }, 'Nobody is waiting.'),
-    h('h2', {}, 'Everyone'), list);
+    h('h2', {}, 'Everyone'), list,
+    owner ? h('p', { class: 'small muted' }, follow ? 'The production app hides what each person is not given.' : 'For now the production app shows everything to everyone. The server already keeps each person to their choice. To make the app hide what they are not given, switch it on in Settings (People).') : null);
 }
 async function personPage(id) {
   const [{ users }, cat] = await Promise.all([get('users'), catalog()]);
   const u = users.find((x) => x.id === id); if (!u) throw new Error('No such person');
+  if (u.owner) throw new Error((u.name || u.email) + ' is the owner and can use everything.');
   const owner = ME.user.owner, p = u.perms;
   const on = new Set(); for (const [s, acts] of Object.entries(p.sections)) for (const a of acts) on.add(s + ':' + a);
   const box = (key, checked, label) => h('input', { type: 'checkbox', 'data-k': key, checked: checked, disabled: !owner, 'aria-label': label });
   const secOn = ME.sections_on || Object.keys(cat.sections);
   const rows = Object.entries(cat.sections).filter(([s]) => secOn.includes(s)).map(([s, l]) => h('tr', {}, h('td', {}, l), cat.actions.map((a) => h('td', {}, box(s + ':' + a, on.has(s + ':' + a), l + ' ' + a)))));
   const tbl = h('table', { class: 'ticks' }, h('thead', {}, h('tr', {}, h('th', {}, 'Section'), cat.actions.map((a) => h('th', {}, { view: 'See', add: 'Add', edit: 'Change', delete: 'Delete' }[a] || a)))), h('tbody', {}, rows));
-  // ticking add/change/delete ticks "see" too; unticking "see" clears the row (the server does the same)
-  tbl.addEventListener('change', (e) => {
-    const [s, a] = e.target.dataset.k.split(':'); const q = (x) => tbl.querySelector(`[data-k="${s}:${x}"]`);
-    if (a !== 'view' && e.target.checked) q('view').checked = true;
-    if (a === 'view' && !e.target.checked) cat.actions.forEach((x) => (q(x).checked = false));
-  });
   const money = h('div', { class: 'checks grid2' }, Object.entries(cat.money).map(([k, l]) => h('label', {}, box('m:' + k, p.money.includes(k), l), l)));
   const tally = h('div', { class: 'checks grid2' }, Object.entries(cat.tally).map(([k, l]) => h('label', {}, box('t:' + k, p.tally.includes(k), l), l)));
   const own = h('label', {}, box('own', p.own_only, 'Own entries only'), 'Can change only the entries they made (others\' entries: look only)');
-  const tmpl = h('select', { disabled: !owner }, h('option', { value: '' }, 'Fill from a starting set…'), Object.entries(cat.templates).map(([k, t]) => h('option', { value: k }, t.label)));
-  tmpl.addEventListener('change', () => {
-    const t = cat.templates[tmpl.value]; if (!t) return;
-    document.querySelectorAll('[data-k]').forEach((b) => { if (b.type === 'checkbox') b.checked = false; });
-    for (const [s, acts] of Object.entries(t.sections)) for (const a of acts) { const b = document.querySelector(`[data-k="${s}:${a}"]`); if (b) b.checked = true; if (a !== 'view') { const v = document.querySelector(`[data-k="${s}:view"]`); if (v) v.checked = true; } }
-    t.money.forEach((k) => (document.querySelector(`[data-k="m:${k}"]`).checked = true));
-    t.tally.forEach((k) => (document.querySelector(`[data-k="t:${k}"]`).checked = true));
-    document.querySelector('[data-k="own"]').checked = !!t.own_only;
-    toast('Filled from "' + t.label + '". Press Save to keep it.');
-  });
+  const more = h('details', { class: 'more' }, h('summary', {}, 'More: choose each tick yourself'),
+    h('h2', {}, 'What they can use'), h('div', { class: 'scroll' }, tbl),
+    h('h2', {}, 'Money they can see'), h('p', { class: 'small muted' }, 'Untick these to hide rates, amounts and profit from this person everywhere in the app.'), money,
+    h('h2', {}, 'Tally'), tally,
+    h('h2', {}, 'Their own entries'), h('div', { class: 'checks' }, own));
+  const scope = () => more.querySelectorAll('input[type=checkbox][data-k]');
   const collect = () => {
     const o = { sections: {}, money: [], tally: [], own_only: false };
-    document.querySelectorAll('#main input[type=checkbox][data-k]').forEach((b) => {
+    scope().forEach((b) => {
       if (!b.checked) return; const k = b.dataset.k;
       if (k === 'own') o.own_only = true; else if (k.startsWith('m:')) o.money.push(k.slice(2)); else if (k.startsWith('t:')) o.tally.push(k.slice(2));
       else { const [s, a] = k.split(':'); (o.sections[s] = o.sections[s] || []).push(a); }
     });
     return o;
   };
-  const save = h('button', {}, 'Save'); save.addEventListener('click', busy(save, async () => { await post('user_update', { id: u.id, perms: collect(), role: tmpl.value || undefined }); toast('Saved. ' + (u.name || u.email) + ' sees the change next time the app loads.'); }));
+  const fill = (t) => {
+    scope().forEach((b) => (b.checked = false));
+    const q = (k) => more.querySelector(`[data-k="${k}"]`);
+    for (const [s, acts] of Object.entries(t.sections)) for (const a of acts) { const b = q(s + ':' + a); if (b) b.checked = true; if (a !== 'view' && q(s + ':view')) q(s + ':view').checked = true; }
+    t.money.forEach((k) => { if (q('m:' + k)) q('m:' + k).checked = true; });
+    t.tally.forEach((k) => { if (q('t:' + k)) q('t:' + k).checked = true; });
+    q('own').checked = !!t.own_only;
+  };
+  const savedKey = permsKey(p, secOn);
+  const now = h('p', { class: 'now' });
+  const save = h('button', { class: 'big' }, 'Save'); const unsaved = h('span', { class: 'small unsaved', hidden: true }, 'Not saved yet');
+  const sync = () => {   // after any change: which plain choice it matches, and whether it differs from what is saved
+    const cur = collect(), k = choiceOf(cur, cat);
+    ch.paint(k); now.textContent = k ? 'Now: ' + tName(cat, k) + '. ' + cat.templates[k].desc : 'Now: own choice (see the ticks under More).';
+    const dirty = permsKey(cur, secOn) !== savedKey; unsaved.hidden = !dirty; save.textContent = dirty ? 'Save changes' : 'Save';
+  };
+  const ch = choices(cat, choiceOf(p, cat), (k) => { fill(cat.templates[k]); sync(); }, !owner);
+  // ticking add/change/delete ticks "see" too; unticking "see" clears the row (the server does the same)
+  tbl.addEventListener('change', (e) => {
+    const [s, a] = e.target.dataset.k.split(':'); const q = (x) => tbl.querySelector(`[data-k="${s}:${x}"]`);
+    if (a !== 'view' && e.target.checked) q('view').checked = true;
+    if (a === 'view' && !e.target.checked) cat.actions.forEach((x) => (q(x).checked = false));
+  });
+  more.addEventListener('change', sync);
+  save.addEventListener('click', busy(save, async () => {
+    const cur = collect(), k = choiceOf(cur, cat);
+    await post('user_update', { id: u.id, perms: cur, role: k || 'custom' });
+    toast('Saved. ' + (u.name || u.email) + ' gets this the next time the app opens.'); personPage(id);
+  }));
   const blocked = u.status === 'blocked';
-  const sw = h('button', { class: blocked ? '' : 'warn' }, blocked ? 'Switch back on' : 'Switch off now');
-  sw.addEventListener('click', busy(sw, async () => { await post('user_block', { id: u.id, on: blocked }); toast(blocked ? 'Switched back on' : 'Switched off. They are signed out everywhere.'); personPage(id); }));
-  view(h('p', {}, h('a', { href: '#/people' }, '← People')),
-    h('div', { class: 'row' }, h('div', { class: 'grow' }, h('h1', {}, u.name || u.email), h('div', { class: 'muted small' }, u.email, ' · ', u.status === 'blocked' ? 'switched off' : 'can use the app', ' · let in ', when(u.approved_at))), owner ? tmpl : null),
-    owner ? null : h('p', { class: 'muted' }, 'Only the owner can change access.'),
-    h('h2', {}, 'What they can use'), h('div', { class: 'scroll' }, tbl),
-    h('h2', {}, 'Money they can see'), h('p', { class: 'small muted' }, 'Untick these to hide rates, amounts and profit from this person everywhere in the app.'), money,
-    h('h2', {}, 'Tally'), tally,
-    h('h2', {}, 'Their own entries'), h('div', { class: 'checks' }, own),
-    owner ? h('div', { class: 'save-bar' }, save, h('span', { class: 'grow' }), sw) : null);
+  const sw = h('button', { class: blocked ? 'sec' : 'warn' }, blocked ? 'Switch back on' : 'Switch off now');
+  sw.addEventListener('click', busy(sw, async () => {
+    if (!blocked && !confirm('Switch off ' + (u.name || u.email) + ' now? They are signed out at once. Nothing they entered is lost.')) return;
+    await post('user_block', { id: u.id, on: blocked }); toast(blocked ? 'Switched back on' : 'Switched off. They are signed out everywhere.'); personPage(id);
+  }));
+  view(h('p', {}, h('a', { href: '#/people', class: 'back' }, '‹ People')),
+    h('h1', {}, u.name || u.email), h('div', { class: 'muted small' }, u.email, ' · ', blocked ? 'switched off' : 'can use the app', ' · let in ', when(u.approved_at), ' · last used ', when(u.last_seen)),
+    blocked ? h('p', {}, h('span', { class: 'pill off' }, 'Switched off'), ' They cannot sign in until you switch them back on.') : null,
+    owner ? null : h('p', { class: 'muted' }, 'Only the owner can change what people can do.'),
+    h('div', { class: 'card' }, h('p', { class: 'q', style: 'margin-top:0' }, 'What can they do?'), ch, now), more,
+    owner ? h('div', { class: 'save-bar' }, save, unsaved, h('span', { class: 'grow' }), sw) : null);
+  sync();
 }
 
 // ---------- settings (every setting comes from the server's catalogue, so new ones appear here by themselves)

@@ -48,6 +48,9 @@ const SETTINGS = [
     // production
     'stages' => ['t' => 'list', 'd' => [], 'g' => 'Production', 'l' => 'Stages, in order'],
     'sections_off' => ['t' => 'list', 'd' => [], 'g' => 'Production', 'l' => 'Sections switched off'],
+    // people (12-Dec-2026): the production app hides what each person's ticks don't allow. Off until the owner switches it on;
+    // the server checks every record it is sent either way.
+    'app_follows_ticks' => ['t' => 'bool', 'd' => false, 'g' => 'People', 'l' => 'The production app follows each person\'s choices (hides menus, buttons and money they are not given)'],
     // attendance (as the attendance server has them)
     'duty_start' => ['t' => 'time', 'd' => '09:00', 'g' => 'Attendance', 'l' => 'Duty starts'],
     'duty_end' => ['t' => 'time', 'd' => '19:00', 'g' => 'Attendance', 'l' => 'Duty ends'],

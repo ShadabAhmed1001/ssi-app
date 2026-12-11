@@ -53,3 +53,26 @@ table.ticks { border-collapse: collapse; width: 100%; background: #fff; }
 #toast.show { opacity: 1; } #toast.bad { background: var(--bad); }
 @media (max-width: 640px) { #bar { gap: 8px; } .who #who { display: none; } main { padding: 12px 10px 60px; } }
 input[type=color] { height: 40px; padding: 3px; cursor: pointer; }
+
+/* plain choices for what a person can do (12-Dec-2026): big, one tap, one line each */
+.q { font-weight: 650; font-size: 16px; margin: 14px 0 8px; }
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.choice { display: flex; align-items: flex-start; gap: 12px; text-align: left; min-height: 64px; padding: 12px 14px; background: #fff; color: var(--ink); border: 2px solid var(--line); border-radius: 12px; }
+.choice .dot { flex: 0 0 22px; height: 22px; border-radius: 50%; border: 2px solid #b9b0a3; margin-top: 2px; }
+.choice .ct { display: flex; flex-direction: column; gap: 2px; }
+.choice .ct b { font-size: 17px; } .choice .ct span { font-size: 13px; color: var(--muted); }
+.choice.on { border-color: var(--c); background: #eef5f6; }
+.choice.on .dot { border-color: var(--c); background: radial-gradient(circle, var(--c) 45%, transparent 50%); }
+.choice:disabled { opacity: 1; cursor: default; }
+button.big { min-height: 48px; font-size: 16px; padding: 10px 22px; font-weight: 600; }
+.row.btns { margin-top: 12px; }
+.pname { font-size: 17px; }
+.now { margin: 12px 0 0; color: var(--muted); }
+a.card.prow { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; min-height: 56px; }
+a.card.prow:hover { border-color: var(--c); }
+.prow .go { font-size: 28px; color: var(--muted); line-height: 1; }
+details.more { margin: 12px 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 16px 12px; }
+details.more summary { cursor: pointer; padding: 12px 0; font-weight: 600; color: var(--c); }
+.unsaved { color: #8a5414; font-weight: 600; }
+a.back { font-size: 16px; text-decoration: none; }
+@media (max-width: 640px) { .choices { grid-template-columns: 1fr; } .row.btns button { flex: 1; } }
