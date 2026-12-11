@@ -185,10 +185,15 @@ case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Ea
     $me = need_owner(); $raw = body_raw(60 * 1024 * 1024);
     if (substr($raw, 0, 16) !== "SQLite format 3\0") fail('That is not the app\'s data file');
     $sha = hash('sha256', $raw); $name = 'base-' . date('Ymd-His') . '-' . substr($sha, 0, 8) . '.sqlite';
-    file_put_contents(data_dir($me['factory_id']) . '/' . $name, $raw); @chmod(data_dir($me['factory_id']) . '/' . $name, 0600);
+    $dir = data_dir($me['factory_id']); $tmp = $dir . '/.in-' . bin2hex(random_bytes(6));
+    if (file_put_contents($tmp, $raw) !== strlen($raw)) { @unlink($tmp); fail('The server could not store the data file (disk full?)', 500); }
+    // (12-Dec-2026) a damaged file used to become the current base: staff then got a server error and the owner the damaged copy
+    if (!base_file_ok($tmp)) { @unlink($tmp); fail('That data file is damaged. Nothing was changed.'); }
+    rename($tmp, $dir . '/' . $name); @chmod($dir . '/' . $name, 0600);
     q('UPDATE bases SET is_current=0 WHERE factory_id=?', [$me['factory_id']]);
     q('INSERT INTO bases (factory_id, name, bytes, sha256, made_at, made_by) VALUES (?,?,?,?,?,?)', [$me['factory_id'], $name, strlen($raw), $sha, now(), $me['id']]);
     audit($me['factory_id'], $me['id'], 'base_put', $name . ' ' . strlen($raw));
+    bases_trim((int)$me['factory_id'], 10);
     out(['ok' => true, 'name' => $name, 'sha256' => $sha]);
 
 case 'import':   // one time: the owner brings the records from the old app (OneDrive); as they were, no per-type checks

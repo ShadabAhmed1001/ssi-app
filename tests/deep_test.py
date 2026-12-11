@@ -20,6 +20,7 @@ def find(docs, col, id): return next((d for d in docs if d['col'] == col and d['
 def sql(q): return subprocess.run(['mysql', '-uroot', 'hl', '-N', '-e', q], capture_output=True, text=True).stdout.strip()
 def signin(email, factory='ssi', **kw):
     s = requests.Session(); r = post(s, 'dev_signin', dict({'email': email, 'name': email.split('@')[0], 'factory': factory}, **kw)); return s, r
+import time as _t; T0 = _t.time() - 1
 o, _ = signin('shadab@example.com')
 def uid(email): return {u['email']: u for u in o.get(B + 'users').json()['users']}[email]['id']
 def staff(email, role, perms=None):
@@ -215,5 +216,17 @@ ok('FINDING-check: staff base: token setting removed', 'token' not in keys, keys
 ok('staff base: admin password removed', 'admin_pw' not in keys, keys)
 ok('freed pages hold no old numbers', b'hunter2' not in bb)
 ok('owner base is the original', o.get(B + 'base_get').content == raw)
+bh = {'X-HL': '1', 'Content-Type': 'application/octet-stream'}
+r = o.post(B + 'base_put', data=b'SQLite format 3\0' + b'\x07' * 5000, headers=bh)
+ok('FINDING-check: a damaged data file is refused', r.status_code == 400, str(r.status_code) + ' ' + r.text[:100])
+ok('...and staff still get the good base', sup.get(B + 'base_get').status_code == 200)
+ok('...and the owner still gets the original', o.get(B + 'base_get').content == raw)
+for i in range(12):
+    c = sqlite3.connect(db); c.execute("INSERT OR REPLACE INTO meta VALUES('n', ?)", (str(i),)); c.commit(); c.close()
+    o.post(B + 'base_put', data=open(db, 'rb').read(), headers=bh)
+import glob, os
+names = set(sql("SELECT name FROM bases").split())
+made = [f for f in glob.glob('/tmp/hl-data/*/base-*.sqlite') if os.path.getmtime(f) >= T0]   # files from this run only
+ok('FINDING-check: only the newest 10 data files are kept', len(names) <= 10 and len(made) <= 10 and all(os.path.basename(f) in names for f in made), {'rows': len(names), 'files this run': len(made)})
 
 print('FAILS', fails); sys.exit(1 if fails else 0)

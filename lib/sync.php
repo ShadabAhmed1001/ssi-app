@@ -222,6 +222,24 @@ function data_dir(int $fid): string {
     if (!is_dir($d)) fail('The server cannot store files. Check data_dir in the config.', 500);
     return $d;
 }
+// (12-Dec-2026) the file opens as SQLite, passes SQLite's own check and has at least one table
+function base_file_ok(string $f): bool {
+    if (!class_exists('PDO') || !in_array('sqlite', PDO::getAvailableDrivers(), true)) return true;   // can't check here: taken as before
+    try {
+        $s = new PDO('sqlite:' . $f, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        if ((string)$s->query('PRAGMA quick_check')->fetchColumn() !== 'ok') return false;
+        return (int)$s->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table'")->fetchColumn() > 0;
+    } catch (Throwable $e) { return false; } finally { $s = null; }
+}
+// (12-Dec-2026) the owner's phone sends a new base after each daily tidy-up: only the newest $keep files (and their staff copies) stay on disk
+function bases_trim(int $fid, int $keep): void {
+    $dir = data_dir($fid);
+    foreach (rows('SELECT id, name, sha256 FROM bases WHERE factory_id=? AND is_current=0 ORDER BY id DESC LIMIT 1000 OFFSET ' . max(0, $keep - 1), [$fid]) as $b) {
+        if (preg_match('/^base-[0-9A-Za-z.-]+\.sqlite$/', $b['name'])) @unlink($dir . '/' . $b['name']);
+        foreach (glob($dir . '/strip-' . substr($b['sha256'], 0, 16) . '-*.sqlite') ?: [] as $f) @unlink($f);
+        q('DELETE FROM bases WHERE id=?', [$b['id']]);
+    }
+}
 function base_current(int $fid): ?array { return row('SELECT * FROM bases WHERE factory_id=? AND is_current=1 ORDER BY id DESC LIMIT 1', [$fid]); }
 // a copy of the base data with this person's hidden money emptied (made once per base and set of ticks, then reused)
 function base_for(array $u, array $b): string {
