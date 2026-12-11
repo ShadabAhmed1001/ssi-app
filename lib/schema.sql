@@ -64,3 +64,34 @@ CREATE TABLE IF NOT EXISTS audit (
   factory_id INT NOT NULL DEFAULT 0, user_id INT NULL, at DATETIME NOT NULL, ip VARCHAR(45) NOT NULL DEFAULT '',
   action VARCHAR(40) NOT NULL, detail VARCHAR(500) NOT NULL DEFAULT '', KEY fa (factory_id, at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- piece 4 (11-Dec-2026): the hub. Each factory's documents (entries, invoices, audits, …) as the app keeps them,
+-- with a revision number per factory so a phone fetches only what changed since it last asked.
+CREATE TABLE IF NOT EXISTS docs (
+  factory_id INT NOT NULL,
+  col VARCHAR(20) NOT NULL,                   -- entries, invoices, invset, quotes, payments, audits, people, runs
+  id VARCHAR(80) NOT NULL,                    -- made on the phone, so a resend never makes a duplicate
+  data MEDIUMTEXT NULL,                       -- JSON; NULL once deleted (kept so other phones learn of the delete)
+  made_by INT NULL,                           -- who first sent it (for "only their own entries")
+  changed_by INT NULL,
+  rev BIGINT NOT NULL,
+  changed_at DATETIME NOT NULL,
+  PRIMARY KEY (factory_id, col, id),
+  KEY fr (factory_id, rev)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS doc_revs (
+  factory_id INT PRIMARY KEY, rev BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- the base data (the app's SQLite copy that entries are replayed on); the file itself sits outside the web folders
+CREATE TABLE IF NOT EXISTS bases (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  factory_id INT NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  bytes INT NOT NULL,
+  sha256 CHAR(64) NOT NULL,
+  made_at DATETIME NOT NULL, made_by INT NULL,
+  is_current TINYINT NOT NULL DEFAULT 1,
+  KEY fc (factory_id, is_current)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

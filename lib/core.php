@@ -28,7 +28,7 @@ function db(): PDO {
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
     $pdo->exec("SET time_zone = '+05:30'");
     // first run: make the tables (schema.sql only adds what is missing)
-    if (!$pdo->query("SHOW TABLES LIKE 'factories'")->fetch()) {
+    if (!$pdo->query("SHOW TABLES LIKE 'bases'")->fetch()) {   // the newest table: a server set up before it gets the new tables (all CREATE IF NOT EXISTS)
         foreach (preg_split('/;\s*\n/', (string)file_get_contents(__DIR__ . '/schema.sql')) as $sql) {
             $sql = trim(preg_replace('/^--.*$/m', '', $sql)); if ($sql !== '') $pdo->exec($sql);
         }
@@ -67,17 +67,29 @@ function audit(int $fid, ?int $uid, string $action, string $detail = ''): void {
 // state-changing calls must be POST with a JSON body and our own header: a page on another site can't send that
 // (browsers only allow custom headers cross-site after a CORS check, which this server never grants); the Origin header,
 // when present, must be our own address
-function body(): array {
+function body(int $max = 200000): array {
     static $b = null; if ($b !== null) return $b;
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('POST only', 405);
     if (($_SERVER['HTTP_X_HL'] ?? '') !== '1') fail('bad request', 403);
     if (stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') !== 0) fail('bad request', 415);
     $o = $_SERVER['HTTP_ORIGIN'] ?? '';
     if ($o !== '' && $o !== (cfg()['origin'] ?? '')) fail('bad origin', 403);
-    $raw = file_get_contents('php://input', false, null, 0, 200000);
+    $raw = file_get_contents('php://input', false, null, 0, $max + 1);
+    if (strlen((string)$raw) > $max) fail('Too much in one go', 413);
     $b = json_decode((string)$raw, true);
     if (!is_array($b)) fail('bad JSON');
     return $b;
+}
+// a file sent as raw bytes (the base data): the same checks as body(), with its own size limit
+function body_raw(int $max): string {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('POST only', 405);
+    if (($_SERVER['HTTP_X_HL'] ?? '') !== '1') fail('bad request', 403);
+    if (stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/octet-stream') !== 0) fail('bad request', 415);
+    $o = $_SERVER['HTTP_ORIGIN'] ?? '';
+    if ($o !== '' && $o !== (cfg()['origin'] ?? '')) fail('bad origin', 403);
+    $raw = (string)file_get_contents('php://input', false, null, 0, $max + 1);
+    if (strlen($raw) > $max) fail('The file is too big', 413);
+    return $raw;
 }
 function str_in(array $b, string $k, int $max = 200, bool $req = true): string {
     $v = $b[$k] ?? ''; if (!is_string($v) && !is_int($v) && !is_float($v)) fail("$k: wrong type");

@@ -1,0 +1,175 @@
+<?php
+// The hub (piece 4, 11-Dec-2026): the server keeps each factory's documents and base data in place of OneDrive.
+// Phones keep their own calculations (the app's engine); the server decides who may send what, and removes money
+// from everything it sends to a person who is not ticked for it, so their phone never holds those numbers.
+declare(strict_types=1);
+
+const SYNC_COLS = ['entries', 'invoices', 'invset', 'quotes', 'payments', 'audits', 'people', 'runs'];
+
+// which section each kind of entry belongs to (entries.type); anything not listed is the owner's only
+const ENTRY_SECTION = [
+    'stage' => 'lots', 'stage_add' => 'lots', 'new_lot' => 'lots', 'lot_move' => 'lots', 'page_new' => 'lots', 'route_set' => 'lots',
+    'archive' => 'lots', 'lot_delete' => 'lots', 'part_ahead' => 'lots', 'lot_balance' => 'lots', 'lot_return' => 'lots', 'lot_edit' => 'lots',
+    'no_finish' => 'lots', 'rework' => 'lots', 'rework_use' => 'lots', 'rework_done' => 'lots', 'rework_merge' => 'lots', 'rework_void' => 'lots',
+    'delivery' => 'dispatch', 'delivery_void' => 'dispatch', 'return_sale' => 'dispatch',
+    'recipe' => 'recipes', 'recipe_delete' => 'recipes', 'dye' => 'recipes', 'mach_add' => 'recipes', 'mach_edit' => 'recipes', 'mach_delete' => 'recipes',
+    'skins' => 'skins', 'skins_back' => 'skins',
+    'purchase' => 'purchases', 'purchase_close' => 'purchases', 'purchase_delete' => 'purchases', 'purchase_edit' => 'purchases',
+    'purchase_split' => 'purchases', 'purchase_merge' => 'purchases', 'purchase_decision' => 'purchases', 'pur_bill' => 'purchases',
+    'sup_party' => 'purchases', 'chem_purchase' => 'purchases',
+    'chem' => 'chemicals', 'chem_adjust' => 'chemicals', 'chem_readjust' => 'chemicals', 'chem_undo' => 'chemicals', 'chem_add' => 'chemicals',
+    'chem_edit' => 'chemicals', 'chem_rename' => 'chemicals', 'chem_delete' => 'chemicals', 'chem_void' => 'chemicals', 'chem_alias' => 'chemicals',
+    'chem_dye' => 'chemicals', 'audit' => 'chemicals', 'count' => 'chemicals',
+    'order' => 'orders', 'order_edit' => 'orders', 'order_close' => 'orders', 'order_short' => 'orders', 'po_link' => 'orders', 'po_share' => 'orders',
+    'po_unlink' => 'orders', 'po_item_delete' => 'orders', 'po_delete' => 'orders',
+];
+const ENTRY_TALLY = ['tally_delete' => 'delete'];            // entries that act in Tally need the Tally tick instead
+const COL_SECTION = ['invoices' => 'dispatch', 'invset' => 'dispatch', 'quotes' => 'dispatch', 'payments' => 'dispatch', 'audits' => 'chemicals', 'runs' => 'lots'];
+const COL_MONEY = ['payments' => 'ledgers'];                 // a whole collection that is money: not sent at all without the tick
+
+// money: a key (in documents) or a column (in the base data) whose name matches is removed for people without that tick
+const MONEY_KEYS = [
+    'rates' => '/^(rate|rates|price|prices|rate_basis|unit_rate|[a-z_]*_rate|rate_[a-z_]*)$/i',
+    'invoice_amounts' => '/^(amount|amounts|amt|total|totals|taxable|tax|taxes|cgst|sgst|igst|gst_amt|round|round_?off|roundoff|freight|grand_?total|[a-z_]*_amount|[a-z_]*_amt|[a-z_]*_value|payload|xml)$/i',
+    'costs' => '/(cost|^value_short$|^value_excess$|^variance_value$)/i',
+    'lot_profit' => '/(profit|margin)/i',
+    'pay' => '/^(wage|wages|salary|pay|advance|advances|[a-z_]*_wage|[a-z_]*_pay)$/i',
+    'ledgers' => '/^(dr|cr|ob|cb|balance|balances|opening|closing|outstanding)$/i',
+];
+// base-data columns that are money although their names don't say so
+const MONEY_COLUMNS = [
+    'machinery' => ['cow' => 'costs', 'calf' => 'costs', 'buff' => 'costs', 'goat' => 'costs'],
+    'app_tally' => ['payload' => 'invoice_amounts', 'total' => 'invoice_amounts'],
+];
+
+// the money ticks this person lacks (empty for the owner); also the name of their stripped copy
+function money_hidden(array $u): array {
+    if (!empty($u['is_owner'])) return [];
+    $have = perms_of($u)['money']; return array_values(array_diff(array_keys(MONEY_KEYS), $have));
+}
+function key_is_money(string $k, array $hidden): bool {
+    foreach ($hidden as $m) if (preg_match(MONEY_KEYS[$m], $k)) return true;
+    return false;
+}
+// a document's data with the hidden money removed, at any depth
+function strip_money($v, array $hidden) {
+    if (!$hidden || !is_array($v)) return $v;
+    $o = [];
+    foreach ($v as $k => $x) { if (is_string($k) && key_is_money($k, $hidden)) continue; $o[$k] = strip_money($x, $hidden); }
+    return $o;
+}
+// when a person without a money tick changes a document, the money they could not see is kept from the stored copy
+function keep_money($new, $old, array $hidden) {
+    if (!$hidden || !is_array($new) || !is_array($old)) return $new;
+    foreach ($old as $k => $x) {
+        if (is_string($k) && key_is_money($k, $hidden)) $new[$k] = $x;
+        elseif (isset($new[$k]) && is_array($new[$k]) && is_array($x)) $new[$k] = keep_money($new[$k], $x, $hidden);
+    }
+    return $new;
+}
+
+function entry_rule(array $data): array {          // [section or null, tally tick or null]
+    $t = (string)($data['type'] ?? '');
+    if (isset(ENTRY_TALLY[$t])) return [null, ENTRY_TALLY[$t]];
+    return [ENTRY_SECTION[$t] ?? null, null];
+}
+function act_of(string $type, bool $exists, bool $delete): string {
+    if ($delete || preg_match('/(_delete|_void|_undo)$/', $type)) return 'delete';
+    if ($exists || preg_match('/(_edit|_rename|_readjust|_close|_short|_unlink)$/', $type)) return 'edit';
+    return 'add';
+}
+// may this person see this document at all (pull)
+function may_see(array $u, string $col, ?array $data): bool {
+    if (!empty($u['is_owner'])) return true;
+    if (isset(COL_MONEY[$col]) && !sees_money($u, COL_MONEY[$col])) return false;
+    if ($col === 'entries') {   // every phone replays every entry so its records stay whole; money is removed from them
+        return true;
+    }
+    if ($col === 'people') return true;
+    return isset(COL_SECTION[$col]) && can($u, COL_SECTION[$col], 'view');
+}
+// may this person send this change (push); null = yes, else the reason
+function may_change(array $u, string $col, array $data, ?array $old, bool $delete): ?string {
+    if (!empty($u['is_owner'])) return null;
+    if ($col === 'people') return ($old && (int)$old['made_by'] !== (int)$u['id']) ? 'Only your own name can be changed' : null;
+    if ($col === 'entries') {
+        $was = $old ? (json_decode((string)$old['data'], true) ?: []) : null;
+        // a change must be allowed for what the entry was and for what it becomes; a delete for what it was
+        foreach (array_filter([$delete ? null : $data, $was], 'is_array') as $d) {
+            [$sec, $tally] = entry_rule($d);
+            if ($tally) { if (!can_tally($u, $tally)) return 'You may not do this in Tally'; }
+            elseif (!$sec) return 'Only the owner can send this kind of entry';
+            else { $act = act_of((string)($d['type'] ?? ''), (bool)$old, $delete); if (!can($u, $sec, $act)) return 'You may not ' . $act . ' in ' . SECTIONS[$sec]; }
+        }
+    } else {
+        $sec = COL_SECTION[$col] ?? null; if (!$sec) return 'Only the owner can change this';
+        if (isset(COL_MONEY[$col]) && !sees_money($u, COL_MONEY[$col])) return 'You may not change money records';
+        $act = $delete ? 'delete' : ($old ? 'edit' : 'add'); if (!can($u, $sec, $act)) return 'You may not ' . $act . ' in ' . SECTIONS[$sec];
+    }
+    if ($old && perms_of($u)['own_only'] && (int)$old['made_by'] !== (int)$u['id']) return 'You can change only the entries you made';
+    return null;
+}
+
+function next_rev(int $fid): int {
+    q('INSERT INTO doc_revs (factory_id, rev) VALUES (?, 1) ON DUPLICATE KEY UPDATE rev = LAST_INSERT_ID(rev + 1)', [$fid]);
+    $id = (int)db()->lastInsertId(); return $id > 0 ? $id : 1;
+}
+function col_in($c): string { if (!is_string($c) || !in_array($c, SYNC_COLS, true)) fail('Unknown kind of record: ' . (is_string($c) ? $c : '?')); return $c; }
+function docid_in($i): string { if (!is_string($i) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $i)) fail('Bad record id'); return $i; }
+
+// one change from a phone: added, changed or deleted. Same data sent again changes nothing (a resend is harmless).
+function push_one(array $u, string $col, string $id, ?array $data, bool $delete, bool $import = false): array {
+    $fid = (int)$u['factory_id'];
+    $old = row('SELECT * FROM docs WHERE factory_id=? AND col=? AND id=? FOR UPDATE', [$fid, $col, $id]);
+    if ($delete && (!$old || $old['data'] === null)) return ['ok' => true, 'same' => true];
+    if (!$import && ($why = may_change($u, $col, $delete ? [] : ($data ?? []), $old && $old['data'] !== null ? $old : null, $delete))) return ['error' => $why];
+    if (!$delete) {
+        $hidden = $import ? [] : money_hidden($u);
+        if ($old && $old['data'] !== null) $data = keep_money($data, json_decode((string)$old['data'], true), $hidden);
+        $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (strlen($json) > 500000) return ['error' => 'This record is too big'];
+        if ($old && $old['data'] === $json) return ['ok' => true, 'same' => true, 'rev' => (int)$old['rev']];
+    } else $json = null;
+    $rev = next_rev($fid);
+    if ($old) q('UPDATE docs SET data=?, changed_by=?, rev=?, changed_at=? WHERE factory_id=? AND col=? AND id=?', [$json, $u['id'], $rev, now(), $fid, $col, $id]);
+    else q('INSERT INTO docs (factory_id, col, id, data, made_by, changed_by, rev, changed_at) VALUES (?,?,?,?,?,?,?,?)', [$fid, $col, $id, $json, $import ? null : $u['id'], $u['id'], $rev, now()]);
+    return ['ok' => true, 'rev' => $rev];
+}
+
+// ---------------------------------------------------------------- base data
+function data_dir(int $fid): string {
+    $root = cfg()['data_dir'] ?? null;
+    if (!$root) {   // in the hosting account's home, outside every web folder (next to hidelogic-private); else next to the app, locked
+        $p = __DIR__; for ($i = 0; $i < 8; $i++) { $p = dirname($p); if (basename($p) === 'domains') { $root = dirname($p) . '/hidelogic-data'; break; } }
+        if (!$root) { $root = dirname(__DIR__) . '/data'; if (!is_dir($root)) @mkdir($root, 0700, true); if (!is_file("$root/.htaccess")) @file_put_contents("$root/.htaccess", "Require all denied\n"); }
+    }
+    $d = rtrim($root, '/') . '/f' . $fid; if (!is_dir($d)) @mkdir($d, 0700, true);
+    if (!is_dir($d)) fail('The server cannot store files. Check data_dir in the config.', 500);
+    return $d;
+}
+function base_current(int $fid): ?array { return row('SELECT * FROM bases WHERE factory_id=? AND is_current=1 ORDER BY id DESC LIMIT 1', [$fid]); }
+// a copy of the base data with this person's hidden money emptied (made once per base and set of ticks, then reused)
+function base_for(array $u, array $b): string {
+    $dir = data_dir((int)$u['factory_id']); $src = $dir . '/' . $b['name'];
+    if (!is_file($src)) fail('The base data file is missing on the server', 500);
+    $hidden = money_hidden($u);
+    if (!$hidden && !empty($u['is_owner'])) return $src;
+    $out = $dir . '/strip-' . substr($b['sha256'], 0, 16) . '-' . md5(implode(',', $hidden) . '|' . (empty($u['is_owner']) ? 'staff' : 'owner')) . '.sqlite';
+    if (is_file($out)) return $out;
+    if (!class_exists('PDO') || !in_array('sqlite', PDO::getAvailableDrivers(), true)) fail('The server has no SQLite support (pdo_sqlite)', 500);
+    $tmp = $out . '.' . bin2hex(random_bytes(4)); copy($src, $tmp);
+    $s = new PDO('sqlite:' . $tmp, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    foreach ($s->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN) as $t) {
+        $qt = '"' . str_replace('"', '""', $t) . '"'; $set = [];
+        foreach ($s->query("PRAGMA table_info($qt)")->fetchAll(PDO::FETCH_ASSOC) as $c) {
+            $cn = (string)$c['name']; $m = MONEY_COLUMNS[$t][$cn] ?? null;
+            if (($m && in_array($m, $hidden, true)) || key_is_money($cn, $hidden)) $set[] = '"' . str_replace('"', '""', $cn) . '"=NULL';
+        }
+        if ($set) $s->exec("UPDATE $qt SET " . implode(', ', $set));
+    }
+    // never for staff: the old app's admin password and the like
+    if ($s->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'")->fetch()) $s->exec("DELETE FROM app_settings WHERE key LIKE '%pw%' OR key LIKE '%pass%' OR key LIKE '%secret%' OR key LIKE '%key%'");
+    $s = null;
+    $db = new PDO('sqlite:' . $tmp); $db->exec('VACUUM'); $db = null;   // no old money left in free pages
+    rename($tmp, $out); return $out;
+}

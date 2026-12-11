@@ -6,6 +6,7 @@ require __DIR__ . '/../../lib/core.php';
 require __DIR__ . '/../../lib/perms.php';
 require __DIR__ . '/../../lib/settings.php';
 require __DIR__ . '/../../lib/idtoken.php';
+require __DIR__ . '/../../lib/sync.php';
 
 date_default_timezone_set('Asia/Kolkata');
 security_headers();
@@ -123,6 +124,73 @@ case 'user_block':     // switch someone off at once (their sessions end too); o
     else { q("UPDATE users SET status='blocked' WHERE id=?", [$t['id']]); q('DELETE FROM sessions WHERE user_id=?', [$t['id']]); }
     audit($me['factory_id'], $me['id'], $on ? 'user_on' : 'user_off', $t['email']);
     out(['ok' => true]);
+
+// ---------------------------------------------------------------- the hub: records sent and fetched (piece 4)
+case 'pull':   // what changed since the phone last asked; money this person may not see is removed
+    $me = need_user(); $since = max(0, (int)($_GET['since'] ?? 0)); $hidden = money_hidden($me);
+    $rs = rows('SELECT col, id, data, rev, made_by FROM docs WHERE factory_id=? AND rev>? ORDER BY rev LIMIT 2001', [$me['factory_id'], $since]);
+    $more = count($rs) > 2000; if ($more) array_pop($rs);
+    $docs = []; $last = $since;
+    foreach ($rs as $r) {
+        $last = (int)$r['rev']; $d = $r['data'] === null ? null : json_decode((string)$r['data'], true);
+        if ($d !== null && !may_see($me, $r['col'], $d)) continue;   // not theirs to see (as if it does not exist)
+        $docs[] = ['col' => $r['col'], 'id' => $r['id'], 'data' => $d === null ? null : strip_money($d, $hidden), 'rev' => (int)$r['rev'], 'mine' => (int)$r['made_by'] === (int)$me['id']];
+    }
+    $b = base_current($me['factory_id']);
+    out(['docs' => $docs, 'rev' => $last, 'more' => $more, 'base' => $b ? ['name' => $b['name'], 'sha256' => $b['sha256'], 'bytes' => (int)$b['bytes'], 'at' => $b['made_at']] : null,
+         'hidden' => $hidden]);
+
+case 'push':   // changes from a phone, up to 500 at a time; each one answered on its own
+    $me = need_user(); $b = body(4000000);
+    $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 500) fail('docs: a list of up to 500 needed');
+    $res = [];
+    foreach ($list as $x) {
+        if (!is_array($x)) fail('Bad record');
+        $col = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null); $del = !empty($x['deleted']);
+        $data = $x['data'] ?? null; if (!$del && !is_array($data)) fail('Record ' . $id . ' has no data');
+        db()->beginTransaction();
+        try { $r = push_one($me, $col, $id, $del ? null : $data, $del); db()->commit(); }
+        catch (Throwable $e) { db()->rollBack(); throw $e; }
+        $res[] = ['col' => $col, 'id' => $id] + $r;
+    }
+    $bad = count(array_filter($res, fn($r) => isset($r['error'])));
+    if ($bad) audit($me['factory_id'], $me['id'], 'push_refused', $bad . ' of ' . count($res));
+    out(['results' => $res]);
+
+case 'base_get':   // the base data the entries are replayed on: this person's copy (money they may not see is emptied)
+    $me = need_user(); $b = base_current($me['factory_id']); if (!$b) fail('No base data on the server yet', 404);
+    $f = base_for($me, $b);
+    header('Content-Type: application/octet-stream'); header('Content-Length: ' . filesize($f)); header('X-Base-Name: ' . $b['name']);
+    readfile($f); exit;
+
+case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Earlier ones are kept but no longer current.
+    $me = need_owner(); $raw = body_raw(60 * 1024 * 1024);
+    if (substr($raw, 0, 16) !== "SQLite format 3\0") fail('That is not the app\'s data file');
+    $sha = hash('sha256', $raw); $name = 'base-' . date('Ymd-His') . '-' . substr($sha, 0, 8) . '.sqlite';
+    file_put_contents(data_dir($me['factory_id']) . '/' . $name, $raw); @chmod(data_dir($me['factory_id']) . '/' . $name, 0600);
+    q('UPDATE bases SET is_current=0 WHERE factory_id=?', [$me['factory_id']]);
+    q('INSERT INTO bases (factory_id, name, bytes, sha256, made_at, made_by) VALUES (?,?,?,?,?,?)', [$me['factory_id'], $name, strlen($raw), $sha, now(), $me['id']]);
+    audit($me['factory_id'], $me['id'], 'base_put', $name . ' ' . strlen($raw));
+    out(['ok' => true, 'name' => $name, 'sha256' => $sha]);
+
+case 'import':   // one time: the owner brings the records from the old app (OneDrive); as they were, no per-type checks
+    $me = need_owner(); $b = body(8000000);
+    $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 2000) fail('docs: a list of up to 2000 needed');
+    $n = 0; $same = 0;
+    db()->beginTransaction();
+    foreach ($list as $x) {
+        $col = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null);
+        if (!is_array($x['data'] ?? null)) continue;
+        $r = push_one($me, $col, $id, $x['data'], false, true); empty($r['same']) ? $n++ : $same++;
+    }
+    db()->commit(); audit($me['factory_id'], $me['id'], 'import', "$n new, $same same");
+    out(['ok' => true, 'added' => $n, 'same' => $same]);
+
+case 'hub_status':   // owner: how much is on the server
+    $me = need_owner();
+    out(['counts' => rows('SELECT col, COUNT(*) n, SUM(data IS NULL) deleted FROM docs WHERE factory_id=? GROUP BY col', [$me['factory_id']]),
+         'base' => base_current($me['factory_id']), 'rev' => (int)(row('SELECT rev FROM doc_revs WHERE factory_id=?', [$me['factory_id']])['rev'] ?? 0),
+         'sqlite' => class_exists('PDO') && in_array('sqlite', PDO::getAvailableDrivers(), true)]);
 
 // ---------------------------------------------------------------- settings
 case 'settings':
