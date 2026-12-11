@@ -4,7 +4,7 @@ const fs = require("fs"), path = require("path");
 const APP = process.env.APP || path.join(__dirname, "../..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function boot() {
-  const errs = []; const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errs.push(String(e.message || e).slice(0, 200))); vc.on("error", (e) => errs.push("console: " + String(e).slice(0, 200)));
+  const errs = []; const vc = new VirtualConsole(); vc.on("jsdomError", (e) => errs.push(String(e.message || e).slice(0, 200))); vc.on("error", (e, ...r) => errs.push("console: " + String(e).slice(0, 200) + " | " + r.map((x) => String(x && x.stack || x).split("\n").slice(0, 3).join(" < ")).join(" ").slice(0, 300)));
   let html = fs.readFileSync(path.join(APP, "index.html"), "utf8");
   html = html.replace(/<script src="([^"]+)"><\/script>/g, (m, f) => { if (f.includes("msal")) return ""; let c = fs.readFileSync(path.join(APP, f), "utf8"); if (f === "config.js") c += ";window.SSI_CONFIG.lockHash='';"; return "<script>" + c.replace(/<\/script/gi, "<\\/script") + "</script>"; });
   const dom = new JSDOM(html, { url: "https://app.test/", runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: vc,
