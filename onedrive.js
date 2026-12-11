@@ -492,6 +492,9 @@
         }
       }
       await setMeta("etags", tags);
+      // a new app password the owner set from the lock screen's "Forgot password?" (v271): this phone asks for it at its next start
+      try { const pw = await g("GET", itemUrl(app + "/app-password.json"), null, "", tok);
+        if (pw && pw.eTag !== meta.pwTag && window.__ssiLockAdopt) { const o = JSON.parse((await (await download(pw, tok)).text()).replace(/^\uFEFF/, "")); window.__ssiLockAdopt(o.lockHash, o.setAt); await setMeta("pwTag", pw.eTag); } } catch (e) { /* next sync */ }
       // the phone's small problem log (6-Dec-2026): copied to app/diag-<phone>.txt when it has new lines, so a problem can be traced from the PC
       try { const D = window.__ssiDiag; if (D && D.at() > (meta.diagSent || 0)) { const t = D.text(); if (t) { await upload(cfg().entriesFolder + "/app/diag-" + String(me.id || "phone").replace(/[^A-Za-z0-9_-]/g, "") + ".txt", t, tok, "text/plain"); await setMeta("diagSent", D.at()); } } } catch (e) { /* next sync */ }
       // 3. who keeps the records, then fresh data from Excel

@@ -4,33 +4,55 @@
 // made from the password, so the code on GitHub does not reveal it. A phone that unlocks keeps that key
 // for 30 days in localStorage under "gate.v1" (not an "ssi-" key, so it never goes into backups).
 // Changing the password (a new lockHash) locks every phone at once.
+//
+// Forgot password (v271, 11-Dec-2026): the lock screen has "Forgot password?". The owner signs in with the owner's
+// Microsoft account (Microsoft always asks for its password, prompt "login"); Microsoft Graph says which account that is,
+// and only the account whose e-mail matches config.js ownerKey (SHA-256 of "ssi-owner:" + e-mail, so the e-mail is not
+// in the code) may set a new password. The new code goes to OneDrive (<entries folder>/app/app-password.json); every phone
+// takes it at its next sync and asks for the new password once. Whichever is newer wins: config.js lockHash (dated by
+// lockSet) or the code from OneDrive (kept on the phone under "gate.pw"). Anyone who knows the owner's Microsoft password
+// can already open all the data in OneDrive, so this weakens nothing. The sign-in here uses its own copy of the Microsoft
+// sign-in (kept in sessionStorage and wiped after), so it never changes which account the app itself syncs with.
 (function () {
   "use strict";
-  var DAYS = 30, KEY = "gate.v1", FAILS = "gate.fails";
-  var cfg = (window.SSI_CONFIG || {}), spec = String(cfg.lockHash || "");
-  // the code for a new password is made on the phone (Help and About › App password); the password never leaves it
-  window.__ssiLockMake = function (pw) {
-    var salt = crypto.getRandomValues(new Uint8Array(16)), it = 600000;
-    return crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"])
-      .then(function (k) { return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt, iterations: it }, k, 256); })
-      .then(function (bits) { return crypto.subtle.digest("SHA-256", bits); })
-      .then(function (h) { return "pbkdf2$" + it + "$" + b64(salt.buffer) + "$" + b64(h); });
-  };
-  window.__ssiLockOn = false;
-  var parts = spec.split("$"); // pbkdf2$iterations$saltBase64$sha256OfKeyBase64
-  if (parts.length !== 4 || parts[0] !== "pbkdf2") { window.__ssiLock = null; return; } // no password set: app opens as before
-  window.__ssiLockOn = true;
-
-  var iters = +parts[1], salt = parts[2], want = parts[3];
+  var DAYS = 30, KEY = "gate.v1", FAILS = "gate.fails", PW = "gate.pw", REC = "gate.rec";
+  var cfg = (window.SSI_CONFIG || {});
+  var SPEC = /^pbkdf2\$\d+\$[A-Za-z0-9+\/=]+\$[A-Za-z0-9+\/=]+$/;
   function b64(buf) { var s = "", a = new Uint8Array(buf); for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
   function unb64(t) { var s = atob(t), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
   function sha(buf) { return crypto.subtle.digest("SHA-256", buf).then(b64); }
   function read(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }
   function write(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  function derive(pw) {
+  function makeKey(pw, saltBytes, it) {
     return crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"])
-      .then(function (k) { return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(salt), iterations: iters }, k, 256); });
+      .then(function (k) { return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: it }, k, 256); });
   }
+  // the code for a new password is made on the phone (Help and About › App password); the password never leaves it
+  window.__ssiLockMake = function (pw) {
+    var salt = crypto.getRandomValues(new Uint8Array(16)), it = 600000;
+    return makeKey(pw, salt, it).then(function (bits) { return crypto.subtle.digest("SHA-256", bits); })
+      .then(function (h) { return "pbkdf2$" + it + "$" + b64(salt.buffer) + "$" + b64(h); });
+  };
+  // the password in force: config.js's, or a newer one the owner set (from OneDrive or this phone's own reset)
+  function active() {
+    var base = { h: String(cfg.lockHash || ""), at: Date.parse(cfg.lockSet || "") || 0 }, st = read(PW);
+    if (st && SPEC.test(String(st.h || "")) && +st.at > base.at) return { h: st.h, at: +st.at };
+    return base;
+  }
+  // onedrive.js hands over app-password.json at each sync; true when this phone now uses a new password
+  window.__ssiLockAdopt = function (spec, setAt) {
+    var at = Date.parse(setAt || "") || 0, cur = active();
+    if (!SPEC.test(String(spec || "")) || !at || at > Date.now() + 864e5 || at <= cur.at || spec === cur.h) return false;
+    write(PW, { h: spec, at: at }); return true;
+  };
+  window.__ssiLockOn = false;
+  var cur = active(), spec = cur.h;
+  var parts = spec.split("$"); // pbkdf2$iterations$saltBase64$sha256OfKeyBase64
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") { window.__ssiLock = null; return; } // no password set: app opens as before
+  window.__ssiLockOn = true;
+
+  var iters = +parts[1], salt = parts[2], want = parts[3];
+  function derive(pw) { return makeKey(pw, unb64(salt), iters); }
 
   window.__ssiLock = function () { write(KEY, null); location.reload(); }; // "Lock the app now"
 
@@ -58,13 +80,47 @@
   var s = read(KEY), now = Date.now();
   var good = false;
   try { good = !!(s && s.k && s.exp > now && s.exp <= now + DAYS * 864e5 + 6e4 && sha256sync(unb64(s.k)) === want); } catch (e) {}
-  if (good) return; // unlocked: the page loads normally
+  if (good) { try { sessionStorage.removeItem(REC); } catch (e) {} return; } // unlocked: the page loads normally
 
   // Locked: stop the rest of the page from running.
   document.write('<plaintext style="display:none">');
-  function release() { location.reload(); }
-
+  var changed = !!(s && s.h && s.h !== want); // this phone was open with an older password
   if (s) write(KEY, null); // expired or from an old password
+
+  // ---------- the owner's Microsoft sign-in (Forgot password?) ----------
+  var canReset = !!(cfg.clientId && cfg.ownerKey);
+  var G = "https://graph.microsoft.com/v1.0";
+  function msalLoad() {
+    return new Promise(function (ok, bad) {
+      if (window.msal) return ok();
+      var sc = document.createElement("script"); sc.src = "msal-browser.min.js"; sc.onload = function () { ok(); }; sc.onerror = function () { bad(new Error("load")); };
+      document.head.appendChild(sc);
+    });
+  }
+  function pca() {
+    var p = new window.msal.PublicClientApplication({
+      auth: { clientId: cfg.clientId, authority: cfg.authority || "https://login.microsoftonline.com/common", redirectUri: location.origin + location.pathname },
+      cache: { cacheLocation: "sessionStorage" }, // never the app's own sign-in (localStorage)
+    });
+    return p.initialize().then(function () { return p; });
+  }
+  function msalWipe() {
+    try { for (var i = sessionStorage.length - 1; i >= 0; i--) { var k = sessionStorage.key(i); if (k && (k.indexOf("msal") >= 0 || k.indexOf(cfg.clientId) >= 0 || /login\.(windows|microsoftonline)/.test(k))) sessionStorage.removeItem(k); } } catch (e) {}
+    try { sessionStorage.removeItem(REC); } catch (e) {}
+  }
+  function ownerKeys() { return [].concat(cfg.ownerKey || []).map(String); }
+  function isOwner(me) {
+    var mails = [me.userPrincipalName, me.mail].concat(me.otherMails || []).filter(Boolean).map(function (m) { return String(m).trim().toLowerCase(); });
+    return Promise.all(mails.map(function (m) { return sha(new TextEncoder().encode("ssi-owner:" + m)); }))
+      .then(function (hs) { var ks = ownerKeys(); return hs.some(function (h) { return ks.indexOf(h) >= 0; }); });
+  }
+  function entriesFolder() {
+    var o = null; try { o = JSON.parse(localStorage.getItem("ssi-od-settings") || "null"); } catch (e) {}
+    return String((o && o.entriesFolder) || cfg.entriesFolder || "SSI/PRODUCTION/Phone entries").replace(/^\/+|\/+$/g, "");
+  }
+  function pwFileUrl() { return G + "/me/drive/root:/" + (entriesFolder() + "/app/app-password.json").split("/").map(encodeURIComponent).join("/") + ":/content"; }
+  var recTok = null; // the owner's Microsoft token, only in memory while the new password is typed
+
   show();
 
   function show() {
@@ -75,44 +131,130 @@
         ".gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}" +
         ".gate form{width:100%;max-width:340px;background:#3a2416;border:1px solid #5a3a24;border-radius:14px;padding:22px}" +
         ".gate h1{font-size:19px;margin:0 0 4px}.gate p{margin:0 0 16px;color:#d9c3ae;font-size:14px}" +
-        ".gate input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:10px;border:1px solid #6b4a32;background:#2b1a10;color:inherit}" +
-        ".gate label{display:flex;gap:8px;align-items:center;margin:10px 0 14px;font-size:14px;color:#d9c3ae}.gate label input{width:auto}" +
+        ".gate input{width:100%;box-sizing:border-box;font-size:17px;padding:12px;border-radius:10px;border:1px solid #6b4a32;background:#2b1a10;color:inherit;margin-bottom:10px}" +
+        ".gate label{display:flex;gap:8px;align-items:center;margin:0 0 14px;font-size:14px;color:#d9c3ae}.gate label input{width:auto;margin:0}" +
         ".gate button{width:100%;font-size:17px;padding:12px;border:0;border-radius:10px;background:#a0582a;color:#fff;font-weight:600}" +
+        ".gate button.link{background:none;color:#f0c9a5;font-weight:400;font-size:15px;margin-top:12px;text-decoration:underline;padding:8px}" +
         ".gate button:disabled{opacity:.6}.gate .msg{min-height:20px;margin-top:12px;font-size:14px;color:#f5b041}";
       document.head.appendChild(css);
       document.title = "SSI Production · locked";
       var box = document.createElement("div");
       box.className = "gate";
-      box.innerHTML = '<form autocomplete="on"><h1>SSI Production</h1><p>Enter the app password. This phone then stays open for ' + DAYS + ' days.</p>' +
-        '<input type="text" name="username" value="SSI Production" autocomplete="username" hidden>' +
-        '<input id="gpw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>' +
-        '<label><input id="gshow" type="checkbox"> Show password</label>' +
-        '<button id="gbtn" type="submit">Open the app</button><div class="msg" id="gmsg" role="alert"></div></form>';
       document.body.innerHTML = ""; document.body.appendChild(box);
-      var pw = box.querySelector("#gpw"), btn = box.querySelector("#gbtn"), msg = box.querySelector("#gmsg");
-      box.querySelector("#gshow").onchange = function (e) { pw.type = e.target.checked ? "text" : "password"; };
-      pw.focus();
-      function waitLeft() { var f = read(FAILS); return f && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 1000) : 0; }
-      box.querySelector("form").onsubmit = function (e) {
-        e.preventDefault();
-        var w = waitLeft(); if (w) { msg.textContent = "Too many wrong tries. Wait " + w + " s."; return; }
-        btn.disabled = true; msg.textContent = "Checking…";
-        derive(pw.value).then(function (bits) {
-          return sha(bits).then(function (h) {
-            if (h === want) {
-              write(FAILS, null);
-              write(KEY, { k: b64(bits), h: want, exp: Date.now() + DAYS * 864e5, at: Date.now() });
-              msg.textContent = "Opening…"; release(); return;
-            }
-            var f = read(FAILS) || { n: 0 }; f.n++;
-            if (f.n >= 5) f.until = Date.now() + Math.min(3600, 30 * Math.pow(2, f.n - 5)) * 1000; // 30 s, 60 s, 2 min … up to 1 h
-            write(FAILS, f);
-            pw.value = ""; pw.focus(); btn.disabled = false;
-            msg.textContent = "Wrong password." + (f.until ? " Wait " + waitLeft() + " s before the next try." : "");
-          });
-        }).catch(function () { btn.disabled = false; msg.textContent = "This browser cannot check the password. Use Chrome."; });
-      };
+      if (sessionStorage.getItem(REC)) recBack(box); else lockForm(box);
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
+  }
+
+  function lockForm(box, note) {
+    box.innerHTML = '<form autocomplete="on"><h1>SSI Production</h1><p>' + (note || (changed ? "The app password was changed. Enter the new password." : "Enter the app password.")) + ' This phone then stays open for ' + DAYS + ' days.</p>' +
+      '<input type="text" name="username" value="SSI Production" autocomplete="username" hidden>' +
+      '<input id="gpw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>' +
+      '<label><input id="gshow" type="checkbox"> Show password</label>' +
+      '<button id="gbtn" type="submit">Open the app</button><div class="msg" id="gmsg" role="alert"></div>' +
+      (canReset ? '<button class="link" type="button" id="gforgot">Forgot password?</button>' : '') + '</form>';
+    var pw = box.querySelector("#gpw"), btn = box.querySelector("#gbtn"), msg = box.querySelector("#gmsg");
+    box.querySelector("#gshow").onchange = function (e) { pw.type = e.target.checked ? "text" : "password"; };
+    if (canReset) box.querySelector("#gforgot").onclick = function () { forgotForm(box); };
+    pw.focus();
+    function waitLeft() { var f = read(FAILS); return f && f.until > Date.now() ? Math.ceil((f.until - Date.now()) / 1000) : 0; }
+    box.querySelector("form").onsubmit = function (e) {
+      e.preventDefault();
+      var w = waitLeft(); if (w) { msg.textContent = "Too many wrong tries. Wait " + w + " s."; return; }
+      btn.disabled = true; msg.textContent = "Checking…";
+      derive(pw.value).then(function (bits) {
+        return sha(bits).then(function (h) {
+          if (h === want) {
+            write(FAILS, null);
+            write(KEY, { k: b64(bits), h: want, exp: Date.now() + DAYS * 864e5, at: Date.now() });
+            msg.textContent = "Opening…"; location.reload(); return;
+          }
+          var f = read(FAILS) || { n: 0 }; f.n++;
+          if (f.n >= 5) f.until = Date.now() + Math.min(3600, 30 * Math.pow(2, f.n - 5)) * 1000; // 30 s, 60 s, 2 min … up to 1 h
+          write(FAILS, f);
+          pw.value = ""; pw.focus(); btn.disabled = false;
+          msg.textContent = "Wrong password." + (f.until ? " Wait " + waitLeft() + " s before the next try." : "");
+        });
+      }).catch(function () { btn.disabled = false; msg.textContent = "This browser cannot check the password. Use Chrome."; });
+    };
+  }
+
+  function forgotForm(box, note) {
+    box.innerHTML = '<form><h1>Forgot the password?</h1><p>' + (note || "Only the owner can set a new password. Sign in with the owner's Microsoft account, the one that has the company's OneDrive. Microsoft will ask for its password.") + '</p>' +
+      '<button id="gms" type="submit">Sign in with Microsoft</button><div class="msg" id="gmsg" role="alert"></div>' +
+      '<button class="link" type="button" id="gback">Back</button></form>';
+    var btn = box.querySelector("#gms"), msg = box.querySelector("#gmsg");
+    box.querySelector("#gback").onclick = function () { lockForm(box); };
+    box.querySelector("form").onsubmit = function (e) {
+      e.preventDefault();
+      if (!navigator.onLine) { msg.textContent = "No internet. Connect and try again."; return; }
+      btn.disabled = true; msg.textContent = "Opening Microsoft sign-in…";
+      try { sessionStorage.setItem(REC, String(Date.now())); } catch (x) {}
+      msalLoad().then(pca).then(function (p) { return p.loginRedirect({ scopes: ["User.Read", "Files.ReadWrite"], prompt: "login" }); })
+        .catch(function () { msalWipe(); btn.disabled = false; msg.textContent = "Microsoft sign-in did not open. Check the internet and try again."; });
+    };
+  }
+
+  // back from Microsoft: who signed in?
+  function recBack(box) {
+    box.innerHTML = '<form><h1>Forgot the password?</h1><p>Checking the Microsoft sign-in…</p></form>';
+    var started = +sessionStorage.getItem(REC) || 0;
+    msalLoad().then(pca).then(function (p) { return p.handleRedirectPromise(); }).then(function (res) {
+      if (!res || !res.accessToken) { msalWipe(); return forgotForm(box, Date.now() - started > 30 * 6e4 ? null : "The Microsoft sign-in was not finished. Try again."); }
+      var c = res.idTokenClaims || {};
+      if (c.auth_time && (Date.now() / 1000 - c.auth_time) > 30 * 60) { msalWipe(); return forgotForm(box, "Microsoft did not ask for the password. Try again."); }
+      return fetch(G + "/me", { headers: { Authorization: "Bearer " + res.accessToken } })
+        .then(function (r) { if (!r.ok) throw new Error("graph " + r.status); return r.json(); })
+        .then(function (me) {
+          // Microsoft Graph says who signed in; only if it gives no e-mail at all, the sign-in's own e-mail is used
+          if (!me.userPrincipalName && !me.mail && !(me.otherMails || []).length) me = { mail: c.email || c.preferred_username || (res.account && res.account.username) || "" };
+          return isOwner(me).then(function (ok) {
+            msalWipe();
+            if (!ok) return notOwner(box);
+            recTok = res.accessToken; newPwForm(box);
+          });
+        });
+    }).catch(function () { msalWipe(); forgotForm(box, "Could not check the Microsoft sign-in. Check the internet and try again."); });
+  }
+
+  function notOwner(box) {
+    box.innerHTML = '<form><h1>Not the owner\'s account</h1><p>Only the owner can set a new app password. Ask the owner, or sign in with the owner\'s Microsoft account.</p>' +
+      '<button id="gagain" type="button">Try another account</button><button class="link" type="button" id="gback">Back</button></form>';
+    box.querySelector("#gagain").onclick = function () { forgotForm(box); };
+    box.querySelector("#gback").onclick = function () { lockForm(box); };
+  }
+
+  function newPwForm(box) {
+    box.innerHTML = '<form autocomplete="off"><h1>Set a new app password</h1><p>Use at least 10 letters and numbers. Every phone will ask for the new password once.</p>' +
+      '<input type="text" name="username" value="SSI Production" autocomplete="username" hidden>' +
+      '<input id="gn1" type="password" autocomplete="new-password" placeholder="New password" aria-label="New password">' +
+      '<input id="gn2" type="password" autocomplete="new-password" placeholder="Type it again" aria-label="Type it again">' +
+      '<label><input id="gshow" type="checkbox"> Show password</label>' +
+      '<button id="gsave" type="submit">Save and open the app</button><div class="msg" id="gmsg" role="alert"></div></form>';
+    var a = box.querySelector("#gn1"), b = box.querySelector("#gn2"), btn = box.querySelector("#gsave"), msg = box.querySelector("#gmsg");
+    box.querySelector("#gshow").onchange = function (e) { a.type = b.type = e.target.checked ? "text" : "password"; };
+    a.focus();
+    box.querySelector("form").onsubmit = function (e) {
+      e.preventDefault();
+      var p = a.value;
+      if (p.length < 10 || !/[A-Za-z]/.test(p) || !/\d/.test(p)) { msg.textContent = "Use at least 10 characters with letters and numbers."; return; }
+      if (p !== b.value) { msg.textContent = "The two passwords are not the same."; return; }
+      btn.disabled = true; msg.textContent = "Saving…";
+      var sl = crypto.getRandomValues(new Uint8Array(16)), it = 600000, at = Date.now();
+      makeKey(p, sl, it).then(function (bits) {
+        return sha(bits).then(function (h) {
+          var code = "pbkdf2$" + it + "$" + b64(sl.buffer) + "$" + h;
+          var body = JSON.stringify({ lockHash: code, setAt: new Date(at).toISOString(), note: "App password code set by the owner from the lock screen. The password itself is not here." });
+          return fetch(pwFileUrl(), { method: "PUT", headers: { Authorization: "Bearer " + recTok, "Content-Type": "application/json" }, body: body })
+            .then(function (r) {
+              if (!r.ok) throw new Error("onedrive " + r.status);
+              recTok = null;
+              write(PW, { h: code, at: at }); write(FAILS, null);
+              write(KEY, { k: b64(bits), h: h, exp: Date.now() + DAYS * 864e5, at: Date.now() });
+              msg.textContent = "Saved. Opening…"; location.reload();
+            });
+        });
+      }).catch(function () { btn.disabled = false; msg.textContent = "Could not save to OneDrive. Check the internet and try again."; });
+    };
   }
 })();
