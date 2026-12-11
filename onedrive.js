@@ -269,9 +269,9 @@
     if (!r.ok) throw new Error("OneDrive " + method + " " + r.status);
     return r.status === 204 ? {} : (ctype === null ? r : r.json().catch(() => ({})));
   }
-  async function listFolder(path, tok) {
+  async function listFolder(path, tok, nullIfMissing) {
     let url = itemUrl(path) + ":/children?$top=999&select=name,eTag,size,lastModifiedDateTime,file,@microsoft.graph.downloadUrl", out = [];
-    while (url) { const j = await g("GET", url, null, "", tok); if (!j) return out; out = out.concat(j.value || []); url = j["@odata.nextLink"]; }
+    while (url) { const j = await g("GET", url, null, "", tok); if (!j) return nullIfMissing && !out.length ? null : out; out = out.concat(j.value || []); url = j["@odata.nextLink"]; }
     return out;
   }
   async function download(item, tok) {
@@ -423,6 +423,12 @@
   // (3-Dec-2026) the start-up re-apply of Tally's files was removed: it ran on the empty starting data before this phone's
   // records had loaded and saved that as the phone's data. Tally's files are put back only after a real records base is in place.
   // ---------- sync ----------
+  // (12-Dec-2026) the problem log, and a copy of an edit that lost to another phone's newer one (kept on this phone, last 50)
+  const note = (w, i) => { try { if (window.__ssiDiag && window.__ssiDiag.note) window.__ssiDiag.note(w, i); } catch (e) { /* no log */ } };
+  function lostCopy(cn, id, lost, kept) {   // two phones changed one record before syncing: the copy that lost is kept here, not dropped unseen
+    const l = (meta.lostEdits || []).concat([{ col: cn, id, at: new Date().toISOString(), lost, kept_at: kept && kept._at, kept_by: kept && kept._by }]).slice(-50);
+    setMeta("lostEdits", l).catch(() => {}); note("sync: " + cn + "/" + id + " was changed on two phones; the newer change was kept, the other is kept aside", ((lost && lost._by) || "") + " / " + ((kept && kept._by) || ""));
+  }
   let syncing = false, again = false, kickT = null, lastErr = "";
   function kick(ms) { clearTimeout(kickT); kickT = setTimeout(() => sync("change"), ms == null ? 2500 : ms); }
   const device = (() => { let d = lsGet("ssi-device", ""); if (!d) { d = Math.random().toString(36).slice(2, 8); lsSet("ssi-device", d); } return d; })();
@@ -466,10 +472,13 @@
         if (v !== undefined && tags0[k]) { try { const it = await g("GET", itemUrl(path), null, "", tok);
           if (it && it.eTag && it.eTag !== tags0[k]) { const rv = await (await download(it, tok)).json();
             if (cn === "invset") { v = joinShared(rv, v); col(cn)[id] = v; await put(ST, cn + "\u0001" + id, v); }
-            else if (String(rv._at || "") > String(v._at || "")) { await write(cn, id, rv, true); skip = true; } } } catch (e) { /* send ours */ } }
+            else if (String(rv._at || "") > String(v._at || "")) { lostCopy(cn, id, v, rv); await write(cn, id, rv, true); skip = true; }
+            else lostCopy(cn, id, rv, v); } } catch (e) { /* send ours */ } }
         if (skip) { /* the other phone's newer copy stays */ }
-        else if (v === undefined) await g("DELETE", itemUrl(path), null, "", tok);
+        else if (v === undefined) { await g("DELETE", itemUrl(path), null, "", tok); delete tags0[k]; }
         else { const r = await g("PUT", itemUrl(path) + ":/content", JSON.stringify(v), "application/json", tok); if (r && r.eTag) { tags0[k] = r.eTag; } }
+        // (fix 12-Dec-2026) changed again while it was being sent: keep it waiting, so the newer copy goes next time
+        if (!skip && JSON.stringify(col(cn)[id]) !== JSON.stringify(v)) continue;
         const d = Object.assign({}, dirty()); delete d[k]; await setMeta("dirty", d);
       }
       await setMeta("etags", tags0);
@@ -479,17 +488,29 @@
       // 2. get other phones' changes
       const tags = meta.etags || {};
       for (const cn of SYNCED) {
-        const items = await listFolder(app + "/" + cn, tok);
+        const items0 = await listFolder(app + "/" + cn, tok, true), items = items0 || [], there = new Set();
         for (const it of items) {
           if (!it.file || !/\.json$/.test(it.name)) continue;
-          const id = it.name.slice(0, -5), key = cn + "/" + id;
+          const id = it.name.slice(0, -5), key = cn + "/" + id; there.add(key);
           if (tags[key] === it.eTag || dirty()[key]) continue;
-          const v = await (await download(it, tok)).json();
+          // (fix 12-Dec-2026) one broken file (half written, edited by hand) is skipped and noted; it no longer stops every phone's sync
+          let v; try { v = await (await download(it, tok)).json(); if (!v || typeof v !== "object") throw new Error("not a record"); }
+          catch (e) { if (tags[key] !== "bad:" + it.eTag) note("sync: unreadable file " + cn + "/" + it.name, String(e && e.message || e)); tags[key] = "bad:" + it.eTag; continue; }
+          if (dirty()[key]) continue;   // changed here while it was being read: this phone's copy goes up next
           const cur = col(cn)[id];
           if (cn === "invset" && cur) { const j = joinShared(v, cur); if (JSON.stringify(j) !== JSON.stringify(v)) await write(cn, id, Object.assign(j, { _at: new Date().toISOString(), _by: me.id })); else await write(cn, id, v, true); }
-          else if (!cur || String(v._at || "") >= String(cur._at || "")) await write(cn, id, v, true);
+          // (fix 12-Dec-2026) the file changed since this phone last saw it and this phone has nothing waiting for it: the file is newer, whatever the
+          // phones' clocks say (a phone whose clock was behind left the phones disagreeing for good)
+          else if (!cur || tags[key] || String(v._at || "") >= String(cur._at || "")) await write(cn, id, v, true);
           tags[key] = it.eTag;
         }
+        // (fix 12-Dec-2026) a file this phone had seen in OneDrive and that is gone now was deleted by another phone (a quote, a payment):
+        // remove it here too. Not when the folder came back empty or most of it is missing (a moved folder must never empty the phone).
+        const gone = Object.keys(tags).filter((k) => k.startsWith(cn + "/") && !there.has(k) && !dirty()[k] && k.slice(cn.length + 1) in col(cn));
+        const seen = Object.keys(tags).filter((k) => k.startsWith(cn + "/")).length;
+        if (gone.length && items0 && gone.length <= Math.max(20, seen / 10)) {
+          for (const k of gone) { const id = k.slice(cn.length + 1); await write(cn, id, undefined, true); delete tags[k]; }
+        } else if (gone.length) note("sync: " + gone.length + " " + cn + " missing in OneDrive, kept on this phone", "");
       }
       await setMeta("etags", tags);
       // a new app password the owner set from the lock screen's "Forgot password?" (v271): this phone asks for it at its next start
