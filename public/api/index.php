@@ -145,13 +145,17 @@ case 'push':   // changes from a phone, up to 500 at a time; each one answered o
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 500) fail('docs: a list of up to 500 needed');
     $res = [];
     foreach ($list as $x) {
-        if (!is_array($x)) fail('Bad record');
-        $col = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null); $del = !empty($x['deleted']);
-        $data = $x['data'] ?? null; if (!$del && !is_array($data)) fail('Record ' . $id . ' has no data');
-        db()->beginTransaction();
-        try { $r = push_one($me, $col, $id, $del ? null : $data, $del); db()->commit(); }
-        catch (Throwable $e) { db()->rollBack(); throw $e; }
-        $res[] = ['col' => $col, 'id' => $id] + $r;
+        // (12-Dec-2026) a record the server can't take is answered on its own; before, it failed the whole batch after the earlier ones were saved,
+        // so the phone could never tell which of them had gone and kept sending the same batch
+        $c = is_array($x) ? ($x['col'] ?? null) : null; $id = is_array($x) ? ($x['id'] ?? null) : null;
+        $sc = is_string($c) ? mb_substr($c, 0, 20) : ''; $sid = is_string($id) ? mb_substr($id, 0, 80) : '';
+        if (!is_array($x)) { $res[] = ['col' => '', 'id' => '', 'error' => 'Bad record']; continue; }
+        if (!is_string($c) || !in_array($c, SYNC_COLS, true)) { $res[] = ['col' => $sc, 'id' => $sid, 'error' => 'Unknown kind of record']; continue; }
+        if (!is_string($id) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $id)) { $res[] = ['col' => $sc, 'id' => $sid, 'error' => 'Bad record id']; continue; }
+        $del = !empty($x['deleted']); $data = $x['data'] ?? null;
+        if (!$del && !is_array($data)) { $res[] = ['col' => $c, 'id' => $id, 'error' => 'Record has no data']; continue; }
+        $r = db_retry(fn() => push_one($me, $c, $id, $del ? null : $data, $del));
+        $res[] = ['col' => $c, 'id' => $id] + $r;
     }
     $bad = count(array_filter($res, fn($r) => isset($r['error'])));
     if ($bad) audit($me['factory_id'], $me['id'], 'push_refused', $bad . ' of ' . count($res));
@@ -176,16 +180,18 @@ case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Ea
 case 'import':   // one time: the owner brings the records from the old app (OneDrive); as they were, no per-type checks
     $me = need_owner(); $b = body(8000000);
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 2000) fail('docs: a list of up to 2000 needed');
-    $n = 0; $same = 0; $skip = [];
-    db()->beginTransaction();
-    foreach ($list as $x) {   // a record the server can't take is listed back, not a reason to drop the others
-        $c = $x['col'] ?? null; $id = $x['id'] ?? null;
+    [$n, $same, $skip] = db_retry(function () use ($me, $list) {   // tried again as a whole if another phone was writing the same records (12-Dec-2026)
+      $n = 0; $same = 0; $skip = [];
+      foreach ($list as $x) {   // a record the server can't take is listed back, not a reason to drop the others
+        $c = is_array($x) ? ($x['col'] ?? null) : null; $id = is_array($x) ? ($x['id'] ?? null) : null;
         if (!is_string($c) || !in_array($c, SYNC_COLS, true) || !is_string($id) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $id) || !is_array($x['data'] ?? null)) { $skip[] = ['col' => is_string($c) ? $c : '', 'id' => is_string($id) ? mb_substr($id, 0, 80) : '']; continue; }
         $r = push_one($me, $c, $id, $x['data'], false, true);
         if (isset($r['error'])) { $skip[] = ['col' => $c, 'id' => $id, 'error' => $r['error']]; continue; }
         empty($r['same']) ? $n++ : $same++;
-    }
-    db()->commit(); audit($me['factory_id'], $me['id'], 'import', "$n new, $same same, " . count($skip) . ' skipped');
+      }
+      return [$n, $same, $skip];
+    });
+    audit($me['factory_id'], $me['id'], 'import', "$n new, $same same, " . count($skip) . ' skipped');
     out(['ok' => true, 'added' => $n, 'same' => $same, 'skipped' => $skip]);
 
 case 'hub_status':   // owner: how much is on the server

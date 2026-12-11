@@ -29,12 +29,12 @@ const COL_MONEY = ['payments' => 'ledgers'];                 // a whole collecti
 
 // money: a key (in documents) or a column (in the base data) whose name matches is removed for people without that tick
 const MONEY_KEYS = [
-    'rates' => '/^(rate|rates|price|prices|rate_basis|unit_rate|[a-z_]*_rate|rate_[a-z_]*)$/i',
-    'invoice_amounts' => '/^(amount|amounts|amt|total|totals|taxable|tax|taxes|cgst|sgst|igst|gst_amt|round|round_?off|roundoff|freight|grand_?total|[a-z_]*_amount|[a-z_]*_amt|[a-z_]*_value|payload|xml)$/i',
+    'rates' => '/^(rate|rates|price|prices|rate_basis|unit_rate|unitprice|unit_price|[a-z_]*_rate|rate_[a-z_]*|[a-z_]*_price)$/i',   // unitprice, *_price added 12-Dec-2026
+    'invoice_amounts' => '/^(amount|amounts|amt|total|totals|taxable|tax|taxes|cgst|sgst|igst|gst_amt|round|round_?off|roundoff|freight|grand_?total|[a-z_]*_amount|[a-z_]*_amt|[a-z_]*_value|payload|xml|disc|discount|packing|sampling|value)$/i',   // disc … sampling: invoice charges; value: sqft × rate (12-Dec-2026)
     'costs' => '/(cost|^value_short$|^value_excess$|^variance_value$)/i',
     'lot_profit' => '/(profit|margin)/i',
     'pay' => '/^(wage|wages|salary|pay|advance|advances|[a-z_]*_wage|[a-z_]*_pay)$/i',
-    'ledgers' => '/^(dr|cr|ob|cb|balance|balances|opening|closing|outstanding)$/i',
+    'ledgers' => '/^(dr|cr|ob|cb|bal|balance|balances|opening|closing|outstanding|paid)$/i',
 ];
 // base-data columns that are money although their names don't say so
 const MONEY_COLUMNS = [
@@ -79,8 +79,11 @@ function packed_entry(array $doc, array $hidden, ?array $old = null): array {
 }
 // what a person receives of a record, and what is stored when they change one
 function strip_doc(string $col, $d, array $hidden) { if ($col === 'entries' && is_array($d)) $d = packed_entry($d, $hidden); return strip_money($d, $hidden); }
-function keep_doc(string $col, $new, $old, array $hidden) {
+function keep_doc(string $col, $new, $old, array $hidden, bool $owner = true) {
     $new = keep_money($new, $old, $hidden);
+    // (12-Dec-2026) a copy from a phone that was sent the record without some money (the tick came later, or it never had it) lacks those keys:
+    // that never erases the stored money. Only the owner removes money from a record.
+    if (!$owner) $new = keep_money_absent($new, $old);
     if ($col === 'entries' && is_array($new) && is_array($old) && ($new['type'] ?? '') === ($old['type'] ?? '')) $new = packed_entry($new, $hidden, $old);
     return $new;
 }
@@ -111,6 +114,15 @@ function keep_money($new, $old, array $hidden) {
     return $new;
 }
 
+// money keys the stored copy has and the new copy lacks are put back (at any depth)
+function keep_money_absent($new, $old) {
+    if (!is_array($new) || !is_array($old)) return $new;
+    foreach ($old as $k => $x) {
+        if (is_string($k) && !array_key_exists($k, $new) && key_is_money($k, array_keys(MONEY_KEYS))) $new[$k] = $x;
+        elseif (isset($new[$k]) && is_array($new[$k]) && is_array($x)) $new[$k] = keep_money_absent($new[$k], $x);
+    }
+    return $new;
+}
 function entry_rule(array $data): array {          // [section or null, tally tick or null]
     $t = (string)($data['type'] ?? '');
     if (isset(ENTRY_TALLY[$t])) return [null, ENTRY_TALLY[$t]];
@@ -132,27 +144,45 @@ function may_see(array $u, string $col, ?array $data): bool {
     return isset(COL_SECTION[$col]) && can($u, COL_SECTION[$col], 'view');
 }
 // may this person send this change (push); null = yes, else the reason
-function may_change(array $u, string $col, array $data, ?array $old, bool $delete): ?string {
+function own_people_ids(array $u): array {
+    $o = [];
+    if (!empty($u['ms_sub'])) $o[] = 'ms_' . substr((string)$u['ms_sub'], strpos((string)$u['ms_sub'], ':') + 1);
+    if (!empty($u['dev_sub'])) $o[] = 'dev_' . preg_replace('/[^A-Za-z0-9_.:\-]/', '', (string)$u['dev_sub']);
+    return $o;
+}
+function may_change(array $u, string $col, array $data, ?array $old, bool $delete, string $id = ''): ?string {
     if (!empty($u['is_owner'])) return null;
-    if ($col === 'people') return ($old && (int)$old['made_by'] !== (int)$u['id']) ? 'Only your own name can be changed' : null;
+    // (12-Dec-2026) a person's name record is theirs alone: the app names it after their Microsoft account (ms_<object id>)
+    if ($col === 'people') return ($old && (int)$old['made_by'] !== (int)$u['id']) || !in_array($id, own_people_ids($u), true) ? 'Only your own name can be changed' : null;
+    $live = $old && $old['data'] !== null;
     if ($col === 'entries') {
-        $was = $old ? (json_decode((string)$old['data'], true) ?: []) : null;
+        $was = $live ? (json_decode((string)$old['data'], true) ?: []) : null;
         // a change must be allowed for what the entry was and for what it becomes; a delete for what it was
         foreach (array_filter([$delete ? null : $data, $was], 'is_array') as $d) {
             [$sec, $tally] = entry_rule($d);
             if ($tally) { if (!can_tally($u, $tally)) return 'You may not do this in Tally'; }
             elseif (!$sec) return 'Only the owner can send this kind of entry';
-            else { $act = act_of((string)($d['type'] ?? ''), (bool)$old, $delete); if (!can($u, $sec, $act)) return 'You may not ' . $act . ' in ' . SECTIONS[$sec]; }
+            else { $act = act_of((string)($d['type'] ?? ''), $live, $delete); if (!can($u, $sec, $act)) return 'You may not ' . $act . ' in ' . SECTIONS[$sec]; }
         }
     } else {
         $sec = COL_SECTION[$col] ?? null; if (!$sec) return 'Only the owner can change this';
         if (isset(COL_MONEY[$col]) && !sees_money($u, COL_MONEY[$col])) return 'You may not change money records';
-        $act = $delete ? 'delete' : ($old ? 'edit' : 'add'); if (!can($u, $sec, $act)) return 'You may not ' . $act . ' in ' . SECTIONS[$sec];
+        $act = $delete ? 'delete' : ($live ? 'edit' : 'add'); if (!can($u, $sec, $act)) return 'You may not ' . $act . ' in ' . SECTIONS[$sec];
     }
+    // (12-Dec-2026) also a deleted record: someone limited to their own entries could bring back another person's deleted entry with new content
     if ($old && perms_of($u)['own_only'] && (int)$old['made_by'] !== (int)$u['id']) return 'You can change only the entries you made';
     return null;
 }
 
+function strip_money_new(string $col, $new, $old, array $hidden) {
+    if (!is_array($new)) return $new;
+    if ($old === null) return strip_doc($col, $new, $hidden);
+    foreach ($new as $k => $x) {
+        if (is_string($k) && key_is_money($k, $hidden) && !(is_array($old) && array_key_exists($k, $old))) unset($new[$k]);
+        elseif (is_array($x)) $new[$k] = strip_money_new($col, $x, is_array($old) && isset($old[$k]) && is_array($old[$k]) ? $old[$k] : [], $hidden);
+    }
+    return $new;
+}
 function next_rev(int $fid): int {
     q('INSERT INTO doc_revs (factory_id, rev) VALUES (?, 1) ON DUPLICATE KEY UPDATE rev = LAST_INSERT_ID(rev + 1)', [$fid]);
     $id = (int)db()->lastInsertId(); return $id > 0 ? $id : 1;
@@ -165,10 +195,12 @@ function push_one(array $u, string $col, string $id, ?array $data, bool $delete,
     $fid = (int)$u['factory_id'];
     $old = row('SELECT * FROM docs WHERE factory_id=? AND col=? AND id=? FOR UPDATE', [$fid, $col, $id]);
     if ($delete && (!$old || $old['data'] === null)) return ['ok' => true, 'same' => true];
-    if (!$import && ($why = may_change($u, $col, $delete ? [] : ($data ?? []), $old && $old['data'] !== null ? $old : null, $delete))) return ['error' => $why];
+    if (!$import && ($why = may_change($u, $col, $delete ? [] : ($data ?? []), $old, $delete, $id))) return ['error' => $why];
     if (!$delete) {
         $hidden = $import ? [] : money_hidden($u);
-        if ($old && $old['data'] !== null) $data = keep_doc($col, $data, json_decode((string)$old['data'], true), $hidden);
+        if ($old && $old['data'] !== null) $data = keep_doc($col, $data, json_decode((string)$old['data'], true), $hidden, $import || !empty($u['is_owner']));
+        // (12-Dec-2026) money a person may not see, they may not set either (a new record, or a money key the stored copy did not have)
+        if ($hidden) $data = strip_money_new($col, $data, $old && $old['data'] !== null ? json_decode((string)$old['data'], true) : null, $hidden);
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (strlen($json) > 500000) return ['error' => 'This record is too big'];
         if ($old && $old['data'] === $json) return ['ok' => true, 'same' => true, 'rev' => (int)$old['rev']];
@@ -197,7 +229,8 @@ function base_for(array $u, array $b): string {
     if (!is_file($src)) fail('The base data file is missing on the server', 500);
     $hidden = money_hidden($u);
     if (!$hidden && !empty($u['is_owner'])) return $src;
-    $out = $dir . '/strip-' . substr($b['sha256'], 0, 16) . '-' . md5(implode(',', $hidden) . '|' . (empty($u['is_owner']) ? 'staff' : 'owner')) . '.sqlite';
+    // (12-Dec-2026) the name carries the rules too: when a server update hides more, the old stripped copy is not handed out again
+    $out = $dir . '/strip-' . substr($b['sha256'], 0, 16) . '-' . md5(implode(',', $hidden) . '|' . (empty($u['is_owner']) ? 'staff' : 'owner') . '|' . json_encode([MONEY_KEYS, MONEY_COLUMNS, PACKED_COLUMNS, 'settings-2'])) . '.sqlite';
     if (is_file($out)) return $out;
     if (!class_exists('PDO') || !in_array('sqlite', PDO::getAvailableDrivers(), true)) fail('The server has no SQLite support (pdo_sqlite)', 500);
     $tmp = $out . '.' . bin2hex(random_bytes(4)); copy($src, $tmp);
@@ -218,7 +251,7 @@ function base_for(array $u, array $b): string {
         }
     }
     // never for staff: the old app's admin password and the like
-    if ($s->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'")->fetch()) $s->exec("DELETE FROM app_settings WHERE key LIKE '%pw%' OR key LIKE '%pass%' OR key LIKE '%secret%' OR key LIKE '%key%'");
+    if ($s->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'")->fetch()) $s->exec("DELETE FROM app_settings WHERE key LIKE '%pw%' OR key LIKE '%pass%' OR key LIKE '%secret%' OR key LIKE '%key%' OR key LIKE '%token%' OR key LIKE '%auth%' OR key LIKE '%cred%' OR key LIKE '%hash%'");
     $s = null;
     $db = new PDO('sqlite:' . $tmp); $db->exec('VACUUM'); $db = null;   // no old money left in free pages
     rename($tmp, $out); return $out;
