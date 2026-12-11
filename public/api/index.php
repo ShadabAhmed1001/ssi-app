@@ -138,6 +138,10 @@ case 'user_block':     // switch someone off at once (their sessions end too); o
 // ---------------------------------------------------------------- the hub: records sent and fetched (piece 4)
 case 'pull':   // what changed since the phone last asked; money this person may not see is removed
     $me = need_user(); $since = max(0, (int)($_GET['since'] ?? 0)); $hidden = money_hidden($me);
+    // (12-Dec-2026) what this person may see, as a short code: the phone sends back the one it last had, and when the owner has changed the ticks
+    // since, the phone is told to start again from nothing (records it could not see before come now; ones it may no longer see go)
+    $ak = substr(hash('sha256', json_encode([perms_for_app($me), $hidden])), 0, 12);
+    $reset = $since > 0 && isset($_GET['ak']) && is_string($_GET['ak']) && !hash_equals($ak, $_GET['ak']); if ($reset) $since = 0;
     $rs = rows('SELECT col, id, data, rev, made_by FROM docs WHERE factory_id=? AND rev>? ORDER BY rev LIMIT 2001', [$me['factory_id'], $since]);
     $more = count($rs) > 2000; if ($more) array_pop($rs);
     $docs = []; $last = $since;
@@ -148,7 +152,7 @@ case 'pull':   // what changed since the phone last asked; money this person may
     }
     $b = base_current($me['factory_id']);
     out(['docs' => $docs, 'rev' => $last, 'more' => $more, 'base' => $b ? ['name' => $b['name'], 'sha256' => $b['sha256'], 'bytes' => (int)$b['bytes'], 'at' => $b['made_at']] : null,
-         'hidden' => $hidden]);
+         'hidden' => $hidden, 'ak' => $ak, 'reset' => $reset]);
 
 case 'push':   // changes from a phone, up to 500 at a time; each one answered on its own
     $me = need_user(); $b = body(4000000);

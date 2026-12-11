@@ -115,6 +115,15 @@ held['qty'] = 11; r = res(acc, [{'col': 'entries', 'id': 'pur1', 'data': held}])
 od = find(pull(o)[0], 'entries', 'pur1')['data']
 ok('FINDING-check: after a new money tick, an edit from the old copy keeps the amount and cost', od.get('amount') == 500 and od.get('cost_per_sqft') == 3, 'owner copy now: ' + str(od))
 # owner sends a copy that lacks money keys: they are removed (owner's word), as expected
+# a new tick: the phone that sends back its last access code is told to start again, and gets the record with its amount
+acc3, acc3_id = staff('acc3@example.com', 'store')
+_, r3, j3 = pull(acc3)
+post(o, 'user_update', {'id': acc3_id, 'perms': {'sections': {'purchases': ['view', 'add', 'edit']}, 'money': ['rates', 'invoice_amounts', 'costs'], 'tally': [], 'own_only': True}})
+j = acc3.get(B + 'pull&since=%d&ak=%s' % (r3, j3['ak'])).json()
+d = find(j['docs'], 'entries', 'pur1')
+ok('FINDING-check: after the owner changes ticks, the phone is told to start again and gets what it may now see', j.get('reset') is True and d and d['data'].get('amount') == 500, {'reset': j.get('reset'), 'doc': d})
+j = acc3.get(B + 'pull&since=%d&ak=%s' % (j['rev'], j['ak'])).json()
+ok('...and not again when nothing changed', j.get('reset') is False and not j['docs'], j)
 # ---------------------------------------------------------------- 6. a push batch with one bad record
 r = push(o, [{'col': 'entries', 'id': 'b-good', 'data': {'type': 'stage'}}, {'col': 'entries', 'id': 'bad id with spaces', 'data': {'type': 'stage'}}])
 ok('FINDING-check: one bad record in a batch is answered on its own, not a failure of the whole batch', r.status_code == 200, str(r.status_code) + ' ' + r.text[:100] + ' (but b-good saved: ' + str(bool(sql("SELECT 1 FROM docs WHERE id='b-good'"))) + ')')
