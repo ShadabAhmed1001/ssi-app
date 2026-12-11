@@ -48,8 +48,75 @@
   const hubApi = (a) => "/api/?a=" + a;
   async function hubMe() {
     const r = await fetch(hubApi("me"), { credentials: "same-origin", cache: "no-store" }); const j = await r.json().catch(() => ({}));
-    hubUser = j && j.user && j.user.status === "active" ? j : null; return j;
+    hubUser = j && j.user && j.user.status === "active" ? j : null;
+    if (r.ok) tkFrom(j);
+    return j;
   }
+  // ---------- each person's ticks (v272, 12-Dec-2026) ----------
+  // Only on the Hidelogic server, for a signed-in person who is not the owner, and only when the owner has switched on "The production
+  // app follows each person's choices" (Hidelogic setting app_follows_ticks; off until then). Otherwise there are no ticks and nothing
+  // below changes anything: on GitHub Pages HUB is false and this never runs. The ticks only tidy the screens and refuse saves the
+  // person may not make; the Hidelogic server checks every record it is sent either way.
+  // Kept on the phone (hl-ticks) so the app opens the same way without internet; a new answer from the server replaces it, and
+  // signing out of Hidelogic keeps it (only the server saying "owner", "not followed" or other ticks changes it).
+  const TK_LS = "hl-ticks";
+  // which section each kind of phone entry belongs to (the same list as the server's lib/sync.php ENTRY_SECTION)
+  const TK_ENTRY = {
+    stage: "lots", stage_add: "lots", new_lot: "lots", lot_move: "lots", page_new: "lots", route_set: "lots", archive: "lots", lot_delete: "lots", part_ahead: "lots",
+    lot_balance: "lots", lot_return: "lots", lot_edit: "lots", no_finish: "lots", rework: "lots", rework_use: "lots", rework_done: "lots", rework_merge: "lots", rework_void: "lots",
+    delivery: "dispatch", delivery_void: "dispatch", return_sale: "dispatch",
+    recipe: "recipes", recipe_delete: "recipes", dye: "recipes", mach_add: "recipes", mach_edit: "recipes", mach_delete: "recipes",
+    skins: "skins", skins_back: "skins",
+    purchase: "purchases", purchase_close: "purchases", purchase_delete: "purchases", purchase_edit: "purchases", purchase_split: "purchases", purchase_merge: "purchases",
+    purchase_decision: "purchases", pur_bill: "purchases", sup_party: "purchases", chem_purchase: "purchases",
+    chem: "chemicals", chem_adjust: "chemicals", chem_readjust: "chemicals", chem_undo: "chemicals", chem_add: "chemicals", chem_edit: "chemicals", chem_rename: "chemicals",
+    chem_delete: "chemicals", chem_void: "chemicals", chem_alias: "chemicals", chem_dye: "chemicals", audit: "chemicals", count: "chemicals",
+    order: "orders", order_edit: "orders", order_close: "orders", order_short: "orders", po_link: "orders", po_share: "orders", po_unlink: "orders", po_item_delete: "orders", po_delete: "orders" };
+  const TK_TALLY = { tally_delete: "delete" };
+  const TK_COL = { invoices: "dispatch", invset: "dispatch", quotes: "dispatch", payments: "dispatch", audits: "chemicals", runs: "lots" };
+  const TK_COLMONEY = { payments: "ledgers" };
+  const TK_SEC = { home: "Home", orders: "Orders and POs", lots: "Lots and production", skins: "Skins stock", purchases: "Purchases and bills", chemicals: "Chemicals",
+    recipes: "Recipes and processes", dispatch: "Dispatch and invoices", attendance: "Attendance", pay: "Wages and pay", reports: "Reports", checks: "Data checks", settings: "Settings", users: "Users and access" };
+  const TK_WORD = { view: "see", add: "add", edit: "change", delete: "delete" };
+  let tkP = null;
+  try { if (HUB) { const c = JSON.parse(localStorage.getItem(TK_LS) || "null"); if (c && c.perms && c.perms.sections) tkP = c.perms; } } catch (e) { tkP = null; }
+  function tkFrom(j) {
+    const was = JSON.stringify(tkP);
+    if (j && j.user && j.user.status === "active" && j.perms && j.settings) tkP = j.settings.app_follows_ticks === true && !j.user.owner && !j.perms.owner ? j.perms : null;
+    // signed out, waiting or switched off (the server says nothing about the switch then): keep what this phone last knew
+    try { if (tkP) localStorage.setItem(TK_LS, JSON.stringify({ perms: tkP, email: j && j.user ? j.user.email : "", at: new Date().toISOString() })); else localStorage.removeItem(TK_LS); } catch (e) { /* private mode */ }
+    if (JSON.stringify(tkP) !== was) { tkPublish(); try { window.dispatchEvent(new Event("ssi-ticks")); } catch (e) { /* old browser */ } }
+  }
+  const tkCan = (sec, act) => !tkP || ((tkP.sections || {})[sec] || []).includes(act || "view");
+  const tkAct = (type, exists, del) => del || /(_delete|_void|_undo)$/.test(type) ? "delete" : exists || /(_edit|_rename|_readjust|_close|_short|_unlink)$/.test(type) ? "edit" : "add";
+  // why this person may not make this kind of entry (null: they may)
+  function tkEntryWhy(type, exists, del) {
+    if (!tkP) return null; type = String(type || "");
+    if (TK_TALLY[type]) return (tkP.tally || []).includes(TK_TALLY[type]) ? null : "You may not do this in Tally. Ask the owner.";
+    const sec = TK_ENTRY[type]; if (!sec) return "Only the owner can make this kind of entry.";
+    const a = tkAct(type, exists, del); return tkCan(sec, a) ? null : "You may not " + TK_WORD[a] + " in " + TK_SEC[sec] + ". Ask the owner.";
+  }
+  // a save on this phone that the ticks don't allow (the same rules the server uses)
+  function tkWriteWhy(c, id, v) {
+    if (!tkP || !SYNCED.includes(c)) return null;
+    const old = col(c)[id], del = v === undefined;
+    if (del && !old) return null;
+    if (c === "people") return id === me.id ? null : "Only your own name can be changed.";
+    if (c === "entries") {
+      for (const d of [del ? null : v, old].filter(Boolean)) { const why = tkEntryWhy(d.type, !!old, del); if (why) return why; }
+    } else {
+      const sec = TK_COL[c]; if (!sec) return "Only the owner can change this.";
+      if (TK_COLMONEY[c] && !(tkP.money || []).includes(TK_COLMONEY[c])) return "You may not change money records. Ask the owner.";
+      const a = del ? "delete" : old ? "edit" : "add"; if (!tkCan(sec, a)) return "You may not " + TK_WORD[a] + " in " + TK_SEC[sec] + ". Ask the owner.";
+    }
+    if (old && tkP.own_only && old._by && old._by !== me.id) return "You can change only the entries you made.";
+    return null;
+  }
+  function tkPublish() {
+    window.__ssiTicks = tkP ? { on: true, perms: tkP, can: tkCan, money: (k) => (tkP.money || []).includes(k), tally: (k) => (tkP.tally || []).includes(k),
+      ownOnly: !!tkP.own_only, entryWhy: tkEntryWhy, knows: (t) => !!(TK_ENTRY[t] || TK_TALLY[t]), sectionName: (s) => TK_SEC[s] || s } : null;
+  }
+  tkPublish();
   async function hubPost(a, body, raw) {
     const r = await fetch(hubApi(a), { method: "POST", credentials: "same-origin", headers: { "X-HL": "1", "Content-Type": raw ? "application/octet-stream" : "application/json" }, body: raw ? body : JSON.stringify(body) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error((j && j.error) || "Hidelogic said " + r.status); return j;
@@ -87,6 +154,7 @@
     return Object.assign({}, o, n, { parties: mapJ(n.parties, o.parties), items: mapJ(n.items, o.items), transporters: tr, lastNo: Math.max(Number(a.lastNo) || 0, Number(b.lastNo) || 0) });
   }
   async function write(c, id, v, fromRemote) {
+    if (!fromRemote && tkP) { const why = tkWriteWhy(c, id, v); if (why) { const e = new Error(why); e.code = "not_allowed"; throw e; } }
     if (v === undefined) delete col(c)[id]; else col(c)[id] = v;
     await put(ST, c + "\u0001" + id, v);
     if (!fromRemote && SYNCED.includes(c)) { const d = Object.assign({}, dirty()); d[c + "/" + id] = 1; await setMeta("dirty", d); kick(); }
@@ -108,7 +176,7 @@
   const me = { id: lsGet("ssi-me", { id: "local" }).id, name: lsGet("ssi-me", { name: "" }).name || cfg().userName || "" };
   const userApi = {
     id: async () => me.id, me: async () => ({ id: me.id, name: me.name }),
-    can: async () => true, canEdit: async () => true, isOwner: () => true,
+    can: async () => true, canEdit: async () => !tkP, isOwner: () => !tkP,   // with ticks followed (Hidelogic, staff), not the owner
     profiles: async (ids) => Object.fromEntries([].concat(ids).map((i) => [i, { name: (col("people")[i] || {}).name || (i === me.id ? me.name : "") }])),
   };
 
@@ -193,6 +261,7 @@
     } catch (e) { return { ok: false, said: "Could not upload: " + (e.message || e) }; }
   }
   const downloadsApi = { save: async ({ filename, data, kind }) => {
+    if (tkP && /^tally-(sales|update)-.*\.xml$/i.test(filename) && !(tkP.tally || []).includes(/^tally-update/i.test(filename) ? "invoice_edit" : "invoice")) { const e = new Error("You may not send invoices to Tally. Ask the owner."); e.code = "not_allowed"; throw e; }
     if (/^tally-(sales|update)-.*\.xml$/i.test(filename)) {
       const file = new File([data], filename + ".txt", { type: "text/plain" }), r = await tallyToOneDrive(file);
       await tallyBox(file, r.said, r.ok); return { status: "saved", onedrive: r.ok };
