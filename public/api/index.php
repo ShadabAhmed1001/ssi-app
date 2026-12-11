@@ -203,6 +203,8 @@ case 'settings':
 case 'settings_save':
     $me = need_user(); need($me, 'settings', 'edit'); $b = body();
     if (!isset($b['values']) || !is_array($b['values'])) fail('values needed');
+    // who follows which ticks is the owner's to decide: someone with the Settings tick can't switch their own limits off
+    if (!$me['is_owner'] && array_key_exists('app_follows_ticks', $b['values'])) fail('Only the owner can change this', 403);
     $c = settings_save($me['factory_id'], $b['values'], $me['id']);
     audit($me['factory_id'], $me['id'], 'settings', implode(',', array_keys($c)));
     out(['ok' => true, 'values' => settings_of($me['factory_id'])]);

@@ -318,7 +318,7 @@ async function settingsPage() {
       inputs[k] = () => [...el.querySelectorAll('input:checked')].map((i) => i.value);
       return h('div', { class: 'f' }, h('span', { class: 'small muted' }, d.label), el);
     }
-    if (d.type === 'bool') { el = h('input', { type: 'checkbox', checked: !!v, disabled: !canEdit }); inputs[k] = () => el.checked; return h('div', { class: 'checks' }, h('label', {}, el, d.label)); }
+    if (d.type === 'bool') { el = h('input', { type: 'checkbox', checked: !!v, disabled: !canEdit || (k === 'app_follows_ticks' && !ME.user.owner) }); inputs[k] = () => el.checked; return h('div', { class: 'checks' }, h('label', {}, el, d.label)); }
     if (d.type === 'choice') { el = h('select', { disabled: !canEdit }, d.choices.map((x) => h('option', { value: x, selected: x === v }, x))); inputs[k] = () => el.value; }
     else if (d.type === 'list') { el = h('textarea', { disabled: !canEdit, placeholder: 'One per line' }); el.value = (v || []).join('\n'); inputs[k] = () => el.value.split('\n').map((x) => x.trim()).filter(Boolean); }
     else if (d.type === 'int') { el = h('input', { type: 'number', value: v, disabled: !canEdit }); inputs[k] = () => el.value; }
