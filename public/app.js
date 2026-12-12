@@ -44,7 +44,7 @@ addEventListener('hashchange', () => (/[#&](id_token|error)=/.test(location.hash
 let started = false;
 async function start() {
   if (!started) { started = true; $('#signout').addEventListener('click', async () => { try { await post('signout'); } catch (e) { /* signed out anyway */ } location.hash = ''; location.reload(); }); }
-  // coming back from Microsoft: the token is in the address after #, once
+  // coming back from Microsoft or Google: the token is in the address after #, once
   const frag = new URLSearchParams(location.hash.slice(1));
   if (frag.has('id_token') || frag.has('error')) { history.replaceState(null, '', location.pathname + location.search); await msReturn(frag); }
   await load();
@@ -229,7 +229,7 @@ async function peoplePage() {
     }));
     return h('div', { class: 'card' },
       h('strong', { class: 'pname' }, u.name || u.email), h('div', { class: 'small muted' }, u.email, ' · asked ', when(u.asked_at)),
-      u.email_ok ? null : h('p', { class: 'small' }, h('span', { class: 'pill warn' }, 'Email not confirmed by Microsoft'), ' Make sure you know this person.'),
+      u.email_ok ? null : h('p', { class: 'small' }, h('span', { class: 'pill warn' }, 'Email not confirmed by Google or Microsoft'), ' Make sure you know this person.'),
       canEdit ? [h('p', { class: 'q' }, 'What will they do?'), ch, h('div', { class: 'row btns' }, yes, owner ? no : null)] : h('p', { class: 'muted small' }, 'Only the owner can let people in.'));
   });
   const list = rest.map((u) => {
@@ -242,7 +242,7 @@ async function peoplePage() {
       u.owner ? null : h('span', { class: 'go', 'aria-hidden': 'true' }, '›'));
   });
   const follow = ME.settings && ME.settings.app_follows_ticks;
-  view(h('h1', {}, 'People'), h('p', { class: 'muted' }, 'New people sign in with their own Microsoft account and wait here until you let them in.'),
+  view(h('h1', {}, 'People'), h('p', { class: 'muted' }, 'New people sign in with their own Google or Microsoft account and wait here until you let them in.'),
     h('h2', {}, 'Waiting (' + wait.length + ')'), waitCards.length ? waitCards : h('p', { class: 'muted' }, 'Nobody is waiting.'),
     h('h2', {}, 'Everyone'), list,
     owner ? h('p', { class: 'small muted' }, follow ? 'The production app hides what each person is not given.' : 'For now the production app shows everything to everyone. The server already keeps each person to their choice. To make the app hide what they are not given, switch it on in Settings (People).') : null);
