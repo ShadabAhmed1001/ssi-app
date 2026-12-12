@@ -152,7 +152,7 @@ case 'pull':   // what changed since the phone last asked; money this person may
     $more = count($rs) > 2000; if ($more) array_pop($rs);
     $docs = []; $last = $since;
     foreach ($rs as $r) {
-        $last = (int)$r['rev']; $d = $r['data'] === null ? null : json_decode((string)$r['data'], true);
+        $last = (int)$r['rev']; $d = $r['data'] === null ? null : jdoc($r['data']);
         if ($d !== null && !may_see($me, $r['col'], $d)) continue;   // not theirs to see (as if it does not exist)
         $docs[] = ['col' => $r['col'], 'id' => $r['id'], 'data' => $d === null ? null : strip_doc($r['col'], $d, $hidden), 'rev' => (int)$r['rev'], 'mine' => (int)$r['made_by'] === (int)$me['id']];
     }
@@ -161,7 +161,7 @@ case 'pull':   // what changed since the phone last asked; money this person may
          'hidden' => $hidden, 'ak' => $ak, 'reset' => $reset]);
 
 case 'push':   // changes from a phone, up to 500 at a time; each one answered on its own
-    $me = need_user(); $b = body(4000000);
+    $me = need_user(); body(4000000); $b = jdoc_body();
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 500) fail('docs: a list of up to 500 needed');
     $res = [];
     foreach ($list as $x) {
@@ -189,7 +189,7 @@ case 'get':    // (12-Dec-2026) the server's copy of some records, as this perso
     foreach ($list as $x) {
         if (!is_array($x)) continue; $c = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null);
         $r = row('SELECT data, rev FROM docs WHERE factory_id=? AND col=? AND id=?', [$me['factory_id'], $c, $id]);
-        $d = $r && $r['data'] !== null ? json_decode((string)$r['data'], true) : null;
+        $d = $r && $r['data'] !== null ? jdoc($r['data']) : null;
         if ($d !== null && !may_see($me, $c, $d)) $d = null;
         $o[] = ['col' => $c, 'id' => $id, 'data' => $d === null ? null : strip_doc($c, $d, $hidden), 'rev' => $r ? (int)$r['rev'] : 0];
     }
@@ -224,14 +224,14 @@ case 'history':   // every kept version of one record
     $me = need_owner(); $c = col_in($_GET['col'] ?? null); $id = docid_in($_GET['id'] ?? null); $names = [];
     foreach (rows('SELECT id, name, email FROM users WHERE factory_id=?', [$me['factory_id']]) as $p) $names[(int)$p['id']] = $p['name'] ?: $p['email'];
     $vs = []; foreach (rows('SELECT id, data, kind, by_user, at FROM doc_hist WHERE factory_id=? AND col=? AND doc_id=? ORDER BY id DESC LIMIT 200', [$me['factory_id'], $c, $id]) as $h)
-        $vs[] = ['hist' => (int)$h['id'], 'kind' => $h['kind'], 'at' => $h['at'], 'by' => $names[(int)$h['by_user']] ?? '', 'deleted' => $h['data'] === null, 'data' => $h['data'] === null ? null : json_decode((string)$h['data'], true)];
+        $vs[] = ['hist' => (int)$h['id'], 'kind' => $h['kind'], 'at' => $h['at'], 'by' => $names[(int)$h['by_user']] ?? '', 'deleted' => $h['data'] === null, 'data' => $h['data'] === null ? null : jdoc($h['data'])];
     $cur = row('SELECT data, rev FROM docs WHERE factory_id=? AND col=? AND id=?', [$me['factory_id'], $c, $id]);
     out(['col' => $c, 'id' => $id, 'label' => doc_label($c, $vs && $vs[0]['data'] ? $vs[0]['data'] : ($cur && $cur['data'] ? json_decode((string)$cur['data'], true) : null)), 'versions' => $vs, 'now_deleted' => !$cur || $cur['data'] === null]);
 
 case 'restore':   // put back one kept version as the record's current copy (a version that was a delete: delete it again). Every phone gets it at its next sync.
     $me = need_owner(); $b = body(); $hid = int_in($b, 'hist');
     $h = row('SELECT * FROM doc_hist WHERE id=? AND factory_id=?', [$hid, $me['factory_id']]); if (!$h) fail('That version is not kept', 404);
-    $data = $h['data'] === null ? null : json_decode((string)$h['data'], true);
+    $data = $h['data'] === null ? null : jdoc($h['data']);
     $r = db_retry(fn() => push_one($me, $h['col'], $h['doc_id'], $data, $data === null, false, null, 'restore'));
     if (isset($r['error'])) fail($r['error']);
     audit($me['factory_id'], $me['id'], 'restore', $h['col'] . '/' . $h['doc_id'] . ' to version ' . $hid);
@@ -261,7 +261,7 @@ case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Ea
     out(['ok' => true, 'name' => $name, 'sha256' => $sha]);
 
 case 'import':   // one time: the owner brings the records from the old app (OneDrive); as they were, no per-type checks
-    $me = need_owner(); $b = body(8000000);
+    $me = need_owner(); body(8000000); $b = jdoc_body();
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 2000) fail('docs: a list of up to 2000 needed');
     [$n, $same, $skip] = db_retry(function () use ($me, $list) {   // tried again as a whole if another phone was writing the same records (12-Dec-2026)
       $n = 0; $same = 0; $skip = [];

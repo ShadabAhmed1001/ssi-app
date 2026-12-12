@@ -206,16 +206,18 @@ function push_one(array $u, string $col, string $id, ?array $data, bool $delete,
     if (!$import && ($why = may_change($u, $col, $delete ? [] : ($data ?? []), $old, $delete, $id))) return ['error' => $why];
     $hidden = $import ? [] : money_hidden($u);
     if (!$delete) {
-        if ($old && $old['data'] !== null) $data = keep_doc($col, $data, json_decode((string)$old['data'], true), $hidden, $import || !empty($u['is_owner']));
+        if ($old && $old['data'] !== null) $data = keep_doc($col, $data, jdoc($old['data']), $hidden, $import || !empty($u['is_owner']));
         // (12-Dec-2026) money a person may not see, they may not set either (a new record, or a money key the stored copy did not have)
-        if ($hidden) $data = strip_money_new($col, $data, $old && $old['data'] !== null ? json_decode((string)$old['data'], true) : null, $hidden);
+        if ($hidden) $data = strip_money_new($col, $data, $old && $old['data'] !== null ? jdoc($old['data']) : null, $hidden);
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (strlen($json) > 500000) return ['error' => 'This record is too big'];
         if ($old && $old['data'] === $json) return ['ok' => true, 'same' => true, 'rev' => (int)$old['rev']];
-    } else $json = null;
+        // (12-Dec-2026) the same record, only stored before in the shape PHP had lost ({} kept as []): put right, with no new version in the history
+        $repair = $old && $old['data'] !== null && json_encode(json_decode((string)$old['data'], true)) === json_encode(json_decode($json, true));
+    } else { $json = null; $repair = false; }
     // someone else changed (or deleted) the record after this phone last had it
     if ($base !== null && $old && (int)$old['rev'] !== $base && !$delete) {
-        $stored = $old['data'] === null ? null : json_decode((string)$old['data'], true);
+        $stored = $old['data'] === null ? null : jdoc($old['data']);
         $theirs = is_array($stored) ? (string)($stored['_at'] ?? '') : '';
         if ($col === 'invset' && $stored !== null) return ['conflict' => true, 'join' => true, 'rev' => (int)$old['rev'], 'data' => strip_doc($col, $stored, $hidden)];
         if ($stored === null || strcmp($theirs, (string)($data['_at'] ?? '')) > 0) {
@@ -229,7 +231,7 @@ function push_one(array $u, string $col, string $id, ?array $data, bool $delete,
     // the history: the copy from before history was kept goes in first, so the first change made since can be undone too
     if ($old && !row('SELECT id FROM doc_hist WHERE factory_id=? AND col=? AND doc_id=? LIMIT 1', [$fid, $col, $id]))
         q('INSERT INTO doc_hist (factory_id, col, doc_id, data, kind, rev, by_user, at) VALUES (?,?,?,?,?,?,?,?)', [$fid, $col, $id, $old['data'], 'before', (int)$old['rev'], $old['changed_by'], $old['changed_at']]);
-    hist_add($fid, $col, $id, $json, $kind ?: ($delete ? 'delete' : ($old && $old['data'] !== null ? 'edit' : 'add')), $rev, (int)$u['id']);
+    if (!$repair) hist_add($fid, $col, $id, $json, $kind ?: ($delete ? 'delete' : ($old && $old['data'] !== null ? 'edit' : 'add')), $rev, (int)$u['id']);
     return ['ok' => true, 'rev' => $rev];
 }
 function hist_add(int $fid, string $col, string $id, ?string $json, string $kind, int $rev, ?int $by): void {
@@ -254,7 +256,7 @@ function doc_diff(?array $a, ?array $b): array {
     $out = []; $sh = function ($v) { $t = is_scalar($v) || $v === null ? var_export($v, true) : json_encode($v, JSON_UNESCAPED_UNICODE); $t = trim((string)$t, "'"); return mb_strlen($t) > 60 ? mb_substr($t, 0, 57) . '…' : $t; };
     foreach (array_unique(array_merge(array_keys($a), array_keys($b))) as $k) {
         if (in_array($k, ['_at', '_by'], true)) continue;
-        $x = $a[$k] ?? null; $y = $b[$k] ?? null; if ($x === $y) continue;
+        $x = $a[$k] ?? null; $y = $b[$k] ?? null; if ($x === $y || json_encode($x) === json_encode($y)) continue;
         $out[] = $k . ': ' . $sh($x) . ' → ' . $sh($y); if (count($out) >= 8) { $out[] = '…'; break; }
     }
     return $out;

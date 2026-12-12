@@ -130,7 +130,7 @@ function bk_access(array $t): string {
 function bk_bundle(int $fid): array {
     $f = row('SELECT id, slug, name FROM factories WHERE id=?', [$fid]);
     $docs = []; foreach (rows('SELECT col, id, data, rev, changed_at FROM docs WHERE factory_id=? ORDER BY rev', [$fid]) as $d)
-        $docs[] = ['col' => $d['col'], 'id' => $d['id'], 'data' => $d['data'] === null ? null : json_decode((string)$d['data'], true), 'rev' => (int)$d['rev'], 'at' => $d['changed_at']];
+        $docs[] = ['col' => $d['col'], 'id' => $d['id'], 'data' => $d['data'] === null ? null : jdoc($d['data']), 'rev' => (int)$d['rev'], 'at' => $d['changed_at']];
     $people = rows('SELECT id, email, name, role, status, is_owner, perms, created_at, approved_at FROM users WHERE factory_id=?', [$fid]);
     $base = null; $b = base_current($fid);
     if ($b) { $file = data_dir($fid) . '/' . $b['name']; if (is_file($file)) $base = ['name' => $b['name'], 'sha256' => $b['sha256'], 'made_at' => $b['made_at'], 'b64' => base64_encode((string)file_get_contents($file))]; }

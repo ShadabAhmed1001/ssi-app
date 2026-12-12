@@ -96,6 +96,21 @@ function body(int $max = 200000): array {
     if (!is_array($b)) fail('bad JSON');
     return $b;
 }
+// (12-Dec-2026) a record's JSON read without losing its shape: PHP's own decoding turns an empty object {} into [] and an object
+// keyed 0,1,2… into a list, so a record came back to the phones changed (an entry's "cells":{} as []) and the app took it as edited.
+// Here an empty object stays an object, and so does an object whose keys would read as a list; every other object is an array as before.
+function jdoc($s) { if ($s === null) return null; $v = jdoc_conv(json_decode((string)$s)); return $v instanceof stdClass ? [] : $v; }
+function jdoc_conv($v) {
+    if ($v instanceof stdClass) {
+        $o = []; foreach (get_object_vars($v) as $k => $x) $o[$k] = jdoc_conv($x);
+        if (!$o) return new stdClass;
+        return array_is_list($o) ? (object)$o : $o;
+    }
+    if (is_array($v)) return array_map('jdoc_conv', $v);
+    return $v;
+}
+// the JSON body of this request read the same way (for records sent by a phone); body() has already checked it
+function jdoc_body(): array { static $j = null; if ($j === null) { body(); $j = jdoc(file_get_contents('php://input')); if (!is_array($j)) $j = []; } return $j; }
 // a file sent as raw bytes (the base data): the same checks as body(), with its own size limit
 function body_raw(int $max): string {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail('POST only', 405);
