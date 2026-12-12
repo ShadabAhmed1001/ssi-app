@@ -100,9 +100,19 @@ case 'user_approve':   // let a waiting person in, starting from a template; the
     $role = str_in($b, 'role', 30); if (!isset(ROLE_TEMPLATES[$role])) fail('Choose one of: ' . implode(', ', array_keys(ROLE_TEMPLATES)));
     new_plan_check($me['factory_id']);
     $p = perms_clean(ROLE_TEMPLATES[$role], plan_sections($me['plan_id']));
+    if (!perms_within($me, $p)) fail('You can only let people in with the access you have yourself. Ask the owner.', 403);
     q("UPDATE users SET status='active', role=?, perms=?, approved_by=?, approved_at=? WHERE id=?", [$role, json_encode($p), $me['id'], now(), $t['id']]);
     audit($me['factory_id'], $me['id'], 'user_approve', $t['email'] . ' as ' . $role);
     out(['ok' => true, 'user' => user_out(same_factory_user($me, (int)$t['id']))]);
+
+case 'user_remove':   // (12-Dec-2026) the owner clears a waiting request (a stranger, a mistake); people already let in are switched off with user_block instead
+    $me = need_owner(); $b = body();
+    $t = same_factory_user($me, int_in($b, 'id'));
+    if ($t['status'] !== 'pending') fail('Only waiting requests can be removed. Switch off people who are already in.');
+    q('DELETE FROM sessions WHERE user_id=?', [$t['id']]);
+    q("DELETE FROM users WHERE id=? AND status='pending'", [$t['id']]);
+    audit($me['factory_id'], $me['id'], 'user_remove', $t['email']);
+    out(['ok' => true]);
 
 case 'user_update':   // the ticks: sections and actions, money, Tally, own entries only. Only the owner changes access.
     $me = need_owner(); $b = body();
@@ -128,6 +138,10 @@ case 'user_block':     // switch someone off at once (their sessions end too); o
 // ---------------------------------------------------------------- the hub: records sent and fetched (piece 4)
 case 'pull':   // what changed since the phone last asked; money this person may not see is removed
     $me = need_user(); $since = max(0, (int)($_GET['since'] ?? 0)); $hidden = money_hidden($me);
+    // (12-Dec-2026) what this person may see, as a short code: the phone sends back the one it last had, and when the owner has changed the ticks
+    // since, the phone is told to start again from nothing (records it could not see before come now; ones it may no longer see go)
+    $ak = substr(hash('sha256', json_encode([perms_for_app($me), $hidden])), 0, 12);
+    $reset = $since > 0 && isset($_GET['ak']) && is_string($_GET['ak']) && !hash_equals($ak, $_GET['ak']); if ($reset) $since = 0;
     $rs = rows('SELECT col, id, data, rev, made_by FROM docs WHERE factory_id=? AND rev>? ORDER BY rev LIMIT 2001', [$me['factory_id'], $since]);
     $more = count($rs) > 2000; if ($more) array_pop($rs);
     $docs = []; $last = $since;
@@ -138,20 +152,24 @@ case 'pull':   // what changed since the phone last asked; money this person may
     }
     $b = base_current($me['factory_id']);
     out(['docs' => $docs, 'rev' => $last, 'more' => $more, 'base' => $b ? ['name' => $b['name'], 'sha256' => $b['sha256'], 'bytes' => (int)$b['bytes'], 'at' => $b['made_at']] : null,
-         'hidden' => $hidden]);
+         'hidden' => $hidden, 'ak' => $ak, 'reset' => $reset]);
 
 case 'push':   // changes from a phone, up to 500 at a time; each one answered on its own
     $me = need_user(); $b = body(4000000);
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 500) fail('docs: a list of up to 500 needed');
     $res = [];
     foreach ($list as $x) {
-        if (!is_array($x)) fail('Bad record');
-        $col = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null); $del = !empty($x['deleted']);
-        $data = $x['data'] ?? null; if (!$del && !is_array($data)) fail('Record ' . $id . ' has no data');
-        db()->beginTransaction();
-        try { $r = push_one($me, $col, $id, $del ? null : $data, $del); db()->commit(); }
-        catch (Throwable $e) { db()->rollBack(); throw $e; }
-        $res[] = ['col' => $col, 'id' => $id] + $r;
+        // (12-Dec-2026) a record the server can't take is answered on its own; before, it failed the whole batch after the earlier ones were saved,
+        // so the phone could never tell which of them had gone and kept sending the same batch
+        $c = is_array($x) ? ($x['col'] ?? null) : null; $id = is_array($x) ? ($x['id'] ?? null) : null;
+        $sc = is_string($c) ? mb_substr($c, 0, 20) : ''; $sid = is_string($id) ? mb_substr($id, 0, 80) : '';
+        if (!is_array($x)) { $res[] = ['col' => '', 'id' => '', 'error' => 'Bad record']; continue; }
+        if (!is_string($c) || !in_array($c, SYNC_COLS, true)) { $res[] = ['col' => $sc, 'id' => $sid, 'error' => 'Unknown kind of record']; continue; }
+        if (!is_string($id) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $id)) { $res[] = ['col' => $sc, 'id' => $sid, 'error' => 'Bad record id']; continue; }
+        $del = !empty($x['deleted']); $data = $x['data'] ?? null;
+        if (!$del && !is_array($data)) { $res[] = ['col' => $c, 'id' => $id, 'error' => 'Record has no data']; continue; }
+        $r = db_retry(fn() => push_one($me, $c, $id, $del ? null : $data, $del));
+        $res[] = ['col' => $c, 'id' => $id] + $r;
     }
     $bad = count(array_filter($res, fn($r) => isset($r['error'])));
     if ($bad) audit($me['factory_id'], $me['id'], 'push_refused', $bad . ' of ' . count($res));
@@ -167,25 +185,32 @@ case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Ea
     $me = need_owner(); $raw = body_raw(60 * 1024 * 1024);
     if (substr($raw, 0, 16) !== "SQLite format 3\0") fail('That is not the app\'s data file');
     $sha = hash('sha256', $raw); $name = 'base-' . date('Ymd-His') . '-' . substr($sha, 0, 8) . '.sqlite';
-    file_put_contents(data_dir($me['factory_id']) . '/' . $name, $raw); @chmod(data_dir($me['factory_id']) . '/' . $name, 0600);
+    $dir = data_dir($me['factory_id']); $tmp = $dir . '/.in-' . bin2hex(random_bytes(6));
+    if (file_put_contents($tmp, $raw) !== strlen($raw)) { @unlink($tmp); fail('The server could not store the data file (disk full?)', 500); }
+    // (12-Dec-2026) a damaged file used to become the current base: staff then got a server error and the owner the damaged copy
+    if (!base_file_ok($tmp)) { @unlink($tmp); fail('That data file is damaged. Nothing was changed.'); }
+    rename($tmp, $dir . '/' . $name); @chmod($dir . '/' . $name, 0600);
     q('UPDATE bases SET is_current=0 WHERE factory_id=?', [$me['factory_id']]);
     q('INSERT INTO bases (factory_id, name, bytes, sha256, made_at, made_by) VALUES (?,?,?,?,?,?)', [$me['factory_id'], $name, strlen($raw), $sha, now(), $me['id']]);
     audit($me['factory_id'], $me['id'], 'base_put', $name . ' ' . strlen($raw));
+    bases_trim((int)$me['factory_id'], 10);
     out(['ok' => true, 'name' => $name, 'sha256' => $sha]);
 
 case 'import':   // one time: the owner brings the records from the old app (OneDrive); as they were, no per-type checks
     $me = need_owner(); $b = body(8000000);
     $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 2000) fail('docs: a list of up to 2000 needed');
-    $n = 0; $same = 0; $skip = [];
-    db()->beginTransaction();
-    foreach ($list as $x) {   // a record the server can't take is listed back, not a reason to drop the others
-        $c = $x['col'] ?? null; $id = $x['id'] ?? null;
+    [$n, $same, $skip] = db_retry(function () use ($me, $list) {   // tried again as a whole if another phone was writing the same records (12-Dec-2026)
+      $n = 0; $same = 0; $skip = [];
+      foreach ($list as $x) {   // a record the server can't take is listed back, not a reason to drop the others
+        $c = is_array($x) ? ($x['col'] ?? null) : null; $id = is_array($x) ? ($x['id'] ?? null) : null;
         if (!is_string($c) || !in_array($c, SYNC_COLS, true) || !is_string($id) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $id) || !is_array($x['data'] ?? null)) { $skip[] = ['col' => is_string($c) ? $c : '', 'id' => is_string($id) ? mb_substr($id, 0, 80) : '']; continue; }
         $r = push_one($me, $c, $id, $x['data'], false, true);
         if (isset($r['error'])) { $skip[] = ['col' => $c, 'id' => $id, 'error' => $r['error']]; continue; }
         empty($r['same']) ? $n++ : $same++;
-    }
-    db()->commit(); audit($me['factory_id'], $me['id'], 'import', "$n new, $same same, " . count($skip) . ' skipped');
+      }
+      return [$n, $same, $skip];
+    });
+    audit($me['factory_id'], $me['id'], 'import', "$n new, $same same, " . count($skip) . ' skipped');
     out(['ok' => true, 'added' => $n, 'same' => $same, 'skipped' => $skip]);
 
 case 'hub_status':   // owner: how much is on the server

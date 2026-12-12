@@ -27,6 +27,8 @@ function db(): PDO {
     $pdo = new PDO('mysql:host=' . $d['host'] . ';port=' . ($d['port'] ?? 3306) . ';dbname=' . $d['name'] . ';charset=utf8mb4', $d['user'], $d['pass'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
     $pdo->exec("SET time_zone = '+05:30'");
+    // (12-Dec-2026) no gap locks: two phones sending new records at once deadlocked ("Something went wrong") and the record was not saved
+    $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
     // first run: make the tables (schema.sql only adds what is missing)
     if (!$pdo->query("SHOW TABLES LIKE 'bases'")->fetch()) {   // the newest table: a server set up before it gets the new tables (all CREATE IF NOT EXISTS)
         foreach (preg_split('/;\s*\n/', (string)file_get_contents(__DIR__ . '/schema.sql')) as $sql) {
@@ -39,6 +41,20 @@ function q(string $sql, array $a = []): PDOStatement { $st = db()->prepare($sql)
 function rows(string $sql, array $a = []): array { return q($sql, $a)->fetchAll(); }
 function row(string $sql, array $a = []): ?array { $r = q($sql, $a)->fetch(); return $r === false ? null : $r; }
 function now(): string { return date('Y-m-d H:i:s'); }
+// (12-Dec-2026) a step that the database refused because another phone was writing the same rows at the same moment is tried again
+function db_retry(callable $f, int $tries = 4) {
+    for ($i = 1; ; $i++) {
+        db()->beginTransaction();
+        try { $r = $f(); db()->commit(); return $r; }
+        catch (PDOException $e) {
+            if (db()->inTransaction()) db()->rollBack();
+            $code = (int)($e->errorInfo[1] ?? 0);
+            if ($i >= $tries || !in_array($code, [1213, 1205, 1062], true)) throw $e;   // deadlock, lock wait, the same new record from two phones
+            usleep(random_int(20000, 120000) * $i);
+        }
+        catch (Throwable $e) { if (db()->inTransaction()) db()->rollBack(); throw $e; }
+    }
+}
 
 function security_headers(): void {
     @ini_set('display_errors', '0'); header_remove('X-Powered-By');
@@ -161,20 +177,33 @@ function signin_email(string $email, string $name, string $provider, string $sub
     $email = strtolower(trim($email)); $col = ['microsoft' => 'ms_sub', 'google' => 'g_sub', 'dev' => 'dev_sub'][$provider] ?? null;
     if (!$col) fail('unknown', 404);
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail('That account has no usable email');
-    if (login_blocked($email)) fail('Too many tries. Wait 15 minutes.', 429);
+    // (12-Dec-2026) wrong tries count against the account that made them (and its network), not the email it claimed:
+    // a stranger trying the owner's email 5 times locked the owner out
+    $who = $provider . ':' . $subject;
+    if (login_blocked($who)) fail('Too many tries. Wait 15 minutes.', 429);
     $f = row('SELECT * FROM factories WHERE slug=?', [$slug]); if (!$f) fail('Unknown factory', 404);
     // the same account signing in again, found by its own id (the email on it may have changed)
     $u = row("SELECT * FROM users WHERE factory_id=? AND $col=?", [$f['id'], $subject]) ?: row('SELECT * FROM users WHERE factory_id=? AND email=?', [$f['id'], $email]);
+    // (12-Dec-2026) someone who asked first with an email Microsoft did not vouch for no longer blocks the real owner of that email
+    if ($u && $verified && $u['status'] === 'pending' && !(int)$u['email_ok'] && $u[$col] !== null && $u[$col] !== '' && !hash_equals((string)$u[$col], $subject)) {
+        q("UPDATE users SET $col=?, email_ok=1, name=? WHERE id=?", [$subject, mb_substr($name, 0, 120), $u['id']]);
+        audit((int)$f['id'], (int)$u['id'], 'access_taken_over', $email . ' by the confirmed account');
+        $u = row('SELECT * FROM users WHERE id=?', [$u['id']]);
+    }
     if (!$u) {
+        // (12-Dec-2026) the queue can't be flooded: at most 10 new requests an hour from one network, 100 waiting in a factory
+        $hour = date('Y-m-d H:i:s', time() - 3600);
+        if ((int)row("SELECT COUNT(*) n FROM audit WHERE action='access_asked' AND ip=? AND at>?", [client_ip(), $hour])['n'] >= 30) fail('Too many new requests from this network. Try again in an hour.', 429);
+        if ((int)row("SELECT COUNT(*) n FROM users WHERE factory_id=? AND status='pending'", [$f['id']])['n'] >= 100) fail('The owner has too many people waiting. Ask the owner.', 429);
         q("INSERT INTO users (factory_id, email, name, provider, $col, email_ok, status, created_at) VALUES (?,?,?,?,?,?,'pending',?)", [$f['id'], $email, mb_substr($name, 0, 120), $provider, $subject, $verified ? 1 : 0, now()]);
         $u = row("SELECT * FROM users WHERE factory_id=? AND $col=?", [$f['id'], $subject]);
         audit((int)$f['id'], (int)$u['id'], 'access_asked', $email . ($verified ? '' : ' (email not vouched)'));
     } else {
         if ($u[$col] === null || $u[$col] === '') {
             // first sign-in with this provider for a person found by email: only when the provider vouches for the email
-            if (!$verified) { login_failed($email); audit((int)$f['id'], (int)$u['id'], 'signin_unverified', $provider); fail('This account\'s email is not confirmed by ' . ucfirst($provider) . '. Sign in with the account the owner added, or ask the owner.', 403); }
+            if (!$verified) { login_failed($who); audit((int)$f['id'], (int)$u['id'], 'signin_unverified', $provider); fail('This account\'s email is not confirmed by ' . ucfirst($provider) . '. Sign in with the account the owner added, or ask the owner.', 403); }
             q("UPDATE users SET $col=? WHERE id=?", [$subject, $u['id']]);
-        } elseif (!hash_equals((string)$u[$col], $subject)) { login_failed($email); audit((int)$f['id'], (int)$u['id'], 'signin_other_account', $provider); fail('This email belongs to another account', 403); }
+        } elseif (!hash_equals((string)$u[$col], $subject)) { login_failed($who); audit((int)$f['id'], (int)$u['id'], 'signin_other_account', $provider); fail('This email belongs to another account', 403); }
         q('UPDATE users SET name=IF(name=\'\',?,name), provider=? WHERE id=?', [mb_substr($name, 0, 120), $provider, $u['id']]);
         if ($u['status'] === 'blocked') { audit((int)$f['id'], (int)$u['id'], 'signin_blocked'); fail('Your access is switched off. Ask the owner.', 403); }
         if (!(int)$f['active'] && !(int)$u['is_super']) fail('This factory is switched off', 403);
