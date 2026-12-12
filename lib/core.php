@@ -104,7 +104,7 @@ function jdoc_conv($v) {
     if ($v instanceof stdClass) {
         $o = []; foreach (get_object_vars($v) as $k => $x) $o[$k] = jdoc_conv($x);
         if (!$o) return new stdClass;
-        return array_is_list($o) ? (object)$o : $o;
+        return array_keys($o) === range(0, count($o) - 1) ? (object)$o : $o;   // (array_is_list needs PHP 8.1)
     }
     if (is_array($v)) return array_map('jdoc_conv', $v);
     return $v;
