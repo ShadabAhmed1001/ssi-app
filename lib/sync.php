@@ -36,6 +36,9 @@ const MONEY_KEYS = [
     'pay' => '/^(wage|wages|salary|pay|advance|advances|[a-z_]*_wage|[a-z_]*_pay)$/i',
     'ledgers' => '/^(dr|cr|ob|cb|bal|balance|balances|opening|closing|outstanding|paid)$/i',
 ];
+// base-data columns whose names look like money but are not: the app's settings tables keep every setting in a column called
+// value (12-Dec-2026: "value" became a money name for invoices, which emptied staff phones' settings). Secrets in them are deleted below.
+const BASE_NOT_MONEY = ['app_settings' => ['value' => 1], 'chem_settings' => ['value' => 1]];
 // base-data columns that are money although their names don't say so
 const MONEY_COLUMNS = [
     'machinery' => ['cow' => 'costs', 'calf' => 'costs', 'buff' => 'costs', 'goat' => 'costs'],
@@ -257,7 +260,7 @@ function base_for(array $u, array $b): string {
         $qt = '"' . str_replace('"', '""', $t) . '"'; $set = [];
         foreach ($s->query("PRAGMA table_info($qt)")->fetchAll(PDO::FETCH_ASSOC) as $c) {
             $cn = (string)$c['name']; $m = MONEY_COLUMNS[$t][$cn] ?? null;
-            if (($m && in_array($m, $hidden, true)) || key_is_money($cn, $hidden)) $set[] = '"' . str_replace('"', '""', $cn) . '"=NULL';
+            if (!isset(BASE_NOT_MONEY[$t][$cn]) && (($m && in_array($m, $hidden, true)) || key_is_money($cn, $hidden))) $set[] = '"' . str_replace('"', '""', $cn) . '"=NULL';
         }
         if ($set) $s->exec("UPDATE $qt SET " . implode(', ', $set));
         foreach (PACKED_COLUMNS[$t] ?? [] as $cn => $rule) {   // money inside packed texts (Tally lines)

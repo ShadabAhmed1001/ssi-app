@@ -56,13 +56,14 @@ with sync_playwright() as p:
     ok('owner home shows waiting count', pg.is_visible('text=waiting')); shot(pg, '3-home')
     pg.click('#nav >> text=People'); pg.wait_for_selector('text=farhan@outlook.com'); shot(pg, '4-people')
     card = pg.locator('.card', has_text='farhan@outlook.com')
-    card.locator('select').select_option('store'); card.locator('text=Let in').click()
-    pg.wait_for_selector('table.ticks'); ok('let in: goes to his ticks', 'farhan' in pg.inner_text('h1').lower(), pg.inner_text('h1'))
+    card.locator('.choice[data-k="store"]').click(); card.locator('button:has-text("Let in as")').click()   # plain choices since 12-Dec
+    pg.wait_for_selector('table.ticks', state='attached'); ok('let in: goes to his page', 'farhan' in pg.inner_text('h1').lower(), pg.inner_text('h1'))
+    pg.click('summary:has-text("More")')   # the tick grid is folded under More
     ok('store template ticked', pg.is_checked('[data-k="skins:edit"]') and not pg.is_checked('[data-k="lots:view"]'))
     pg.check('[data-k="lots:edit"]'); ok('ticking Change ticks See', pg.is_checked('[data-k="lots:view"]'))
     pg.uncheck('[data-k="m:rates"]'); pg.check('[data-k="m:lot_profit"]')
     pg.click('text=Save'); pg.wait_for_selector('#toast.show'); shot(pg, '5-ticks')
-    pg.reload(); pg.wait_for_selector('table.ticks')
+    pg.reload(); pg.wait_for_selector('table.ticks', state='attached'); pg.click('summary:has-text("More")')
     ok('ticks kept after reload', pg.is_checked('[data-k="lots:edit"]') and not pg.is_checked('[data-k="m:rates"]') and pg.is_checked('[data-k="m:lot_profit"]'))
     pg.click('#nav >> text=Settings'); pg.wait_for_selector('text=Save settings'); shot(pg, '6-settings')
     pg.locator('label.f', has_text='Duty starts').locator('input').fill('08:30'); pg.click('text=Save settings'); pg.wait_for_selector('#toast.show')

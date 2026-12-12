@@ -119,8 +119,9 @@ ok('acme writing the same id makes its own record', res(a, [{'col': 'entries', '
 # request checks
 ok('push needs X-HL', requests.post(B + 'push', data='{}', headers={'Content-Type': 'application/json'}, cookies=o.cookies).status_code == 403)
 ok('more than 500: refused', push(o, [{'col': 'entries', 'id': 'x%d' % i, 'data': {'type': 'stage'}} for i in range(501)]).status_code == 400)
-ok('unknown collection: refused', push(o, [{'col': 'secrets', 'id': 'x', 'data': {}}]).status_code == 400)
-ok('bad id: refused', push(o, [{'col': 'entries', 'id': '../x', 'data': {}}]).status_code == 400)
+rb = lambda r: r.status_code == 400 or (r.status_code == 200 and all('error' in x for x in r.json()['results']))   # since 12-Dec each record is answered on its own
+ok('unknown collection: refused', rb(push(o, [{'col': 'secrets', 'id': 'x', 'data': {}}])))
+ok('bad id: refused', rb(push(o, [{'col': 'entries', 'id': '../x', 'data': {}}])))
 ok('signed out: refused', requests.get(B + 'pull').status_code in (401, 403))
 
 # one-time import (owner only)
@@ -163,8 +164,9 @@ ok('supervisor: Tally purchase and sale lines have no rate or amount', packed_le
 ok('...but item names and quantities stay', packed_left(S, 'tally_purchases', 'lines', [0, 1]) == packed_left(R, 'tally_purchases', 'lines', [0, 1]))
 ok('office: Tally lines whole', packed_left(A, 'tally_purchases', 'lines', [2, 4]) == packed_left(R, 'tally_purchases', 'lines', [2, 4]))
 ok('rework costs: supervisor and office both without amounts', one(S, 'select count(*) from lot_rework_cost where amount is not null') == 0 and one(A, 'select count(*) from lot_rework_cost where amount is not null') == 0)
+ok('settings kept for staff (app_settings and chem_settings values)', one(S, "select count(*) from app_settings where value is not null") == one(R, "select count(*) from app_settings where value is not null and key not like '%pw%'") and one(S, 'select count(*) from chem_settings where value is not null') == one(R, 'select count(*) from chem_settings where value is not null'))
 # a sweep: every money-named column in the supervisor's copy is empty
-money = re.compile(r'rate|amount|^total$|cost|profit|^dr$|^cr$|^ob$|^cb$|value_short|value_excess|variance_value|payload|wage|salary', re.I)
+money = re.compile(r'rate|amount|^total$|cost|profit|^dr$|^cr$|^ob$|^cb$|value_short|value_excess|variance_value|payload|wage|salary', re.I)  # settings tables' value is not money
 left = []
 for (t,) in S.execute("select name from sqlite_master where type='table'"):
     for c in [r[1] for r in S.execute(f'pragma table_info("{t}")')]:
