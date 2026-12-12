@@ -129,6 +129,8 @@
     // (12-Dec-2026) the records on this phone belong to one company: signed in to another one, nothing is copied there
     const fac = hubUser.factory && hubUser.factory.slug; if (meta.hubFactory && fac && meta.hubFactory !== fac) { hubErr = "this phone holds " + meta.hubFactory + "'s records; nothing copied to " + fac; return; }
     if (fac && !meta.hubFactory) await setMeta("hubFactory", fac);
+    // (12-Dec-2026) every record copied once more: the server used to store an empty {} as [], and the next copy puts it right there
+    if (meta.hubFmt !== 2) { await setMeta("hubSent", {}); }
     const sent = Object.assign({}, meta.hubSent || {}), todo = [], gone = [];
     for (const cn of SYNCED) for (const [id, v] of Object.entries(col(cn))) { const k = cn + "/" + id, h = fnv(JSON.stringify(v)); if (sent[k] !== h) todo.push({ col: cn, id, data: v, k, h }); }
     for (const k of Object.keys(sent)) { const [cn, id] = [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)]; if (!(id in col(cn))) gone.push({ col: cn, id, deleted: true, k }); }
@@ -150,7 +152,7 @@
     if (H && recIsOn() && meta.baseName && meta.hubBase !== meta.baseName && H.baseBytes && H.baseBytes()) {
       await hubPost("base_put", H.baseBytes(), true); await setMeta("hubBase", meta.baseName);
     }
-    await setMeta("hubAt", new Date().toISOString()); await setMeta("hubN", Object.keys(sent).length); hubErr = warn;
+    await setMeta("hubAt", new Date().toISOString()); await setMeta("hubN", Object.keys(sent).length); hubErr = warn; if (meta.hubFmt !== 2) await setMeta("hubFmt", 2);
   }
   // ---------- records kept on the Hidelogic server (12-Dec-2026) ----------
   // Only when this app is opened from the Hidelogic server (HUB) and the owner has switched on "Keep the production app's records on this
@@ -225,8 +227,9 @@
         const k = d.col + "/" + d.id; if (!SYNCED.includes(d.col)) continue; seen.add(k);
         if (dirty()[k]) continue;   // this phone's own change waits to go up; it keeps the version it was made on
         revs[k] = d.rev; const cur = col(d.col)[d.id];
-        // the first time: a record this phone changed later than the server's copy (made before the switch) is sent up, not replaced
-        if (first && cur && d.data && String(cur._at || "") > String(d.data._at || "") && JSON.stringify(cur) !== JSON.stringify(d.data)) { up.push(k); continue; }
+        // the first time: a record this phone changed later than the server's copy (made before the switch) is sent up, not replaced;
+        // so is one stamped at the same time that differs (12-Dec-2026: Excel or an older server copy, this phone's is the one OneDrive has)
+        if (first && cur && d.data && String(cur._at || "") >= String(d.data._at || "") && JSON.stringify(cur) !== JSON.stringify(d.data)) { up.push(k); continue; }
         if (d.data === null) { if (cur !== undefined) await write(d.col, d.id, undefined, true); }
         else if (JSON.stringify(cur) !== JSON.stringify(d.data)) await write(d.col, d.id, d.data, true);
       }
@@ -698,6 +701,9 @@
     if (HUB && smOn) return smSync(why);   // records kept on the Hidelogic server (off unless the owner switched it on there)
     // a phone still using OneDrive asks Hidelogic now and then whether the owner has switched the records over
     if (HUB && !syncing && Date.now() - smAsked > 6e4) { smAsked = Date.now(); try { await hubMe(); } catch (e) { /* offline: next time */ } if (smOn) return smSync(why); }
+    // (12-Dec-2026) back on OneDrive: the next switch to the server starts afresh, so this phone's copy (OneDrive's, the latest) is
+    // matched against the server's record by record again, as the first time
+    if (HUB && !syncing && meta.hubPulled) { await setMeta("hubPulled", false); await setMeta("hubRev", 0); await setMeta("hubRevs", {}); }
     if (syncing) { again = true; return; }
     if (!configured()) { setStatus("Saved on this phone · send entries with Send to Excel · get Excel data with Update from Excel", ""); return; }
     if (!account || needLogin) { setStatus(needLogin ? "Sign in again to sync with OneDrive" : "Sign in to sync with OneDrive", "warn", "signin"); return; }

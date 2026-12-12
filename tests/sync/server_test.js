@@ -176,5 +176,27 @@ const E = (lot, stage, extra) => Object.assign({ type: "stage", lot_no: lot, sta
   await O.post("settings_save", { values: { records_on_server: false } });
   A.w.__fetchLog.length = 0; await A.sync(); await A.sync();
   ok("switched off: the phone goes back to OneDrive", A.w.__ssiSync.state().hub.onServer === false && A.w.__fetchLog.some((x) => /graph\.microsoft/.test(x)) && !/records on Hidelogic/.test(A.status()), [A.status(), A.w.__fetchLog.slice(0, 4)]);
+
+  // ---------------------------------------------------------------- the trial PC (12-Dec-2026): its copy is OneDrive's, the server's may be older
+  // Excel changed an entry on OneDrive without a new time stamp, and the server held an older copy stored with {} as []. Switching on must keep
+  // the PC's copy and send it up, not take the server's; switching off and on again starts afresh.
+  const tIdb = new IDBFactory();
+  let T = await phone("srvT", { cfg: { hub: true }, fetch: phoneFetch(O), idb: tIdb });
+  await T.set("entries", R + "-x", { type: "recipe", lot_no: "X1", cells: {}, after: { a: {} }, status: "imported", _at: "2026-12-01T10:00:00.000Z", _by: "x" });
+  await T.sync();
+  const tx = await T.get("entries", R + "-x");
+  await O.post("import", { docs: [{ col: "entries", id: R + "-x", data: tx }] });
+  const stale = JSON.stringify(Object.assign({}, tx, { cells: [], after: { a: [] }, status: "pending" })).replace(/'/g, "''");
+  sql(`UPDATE docs SET data='${stale}' WHERE id='${R}-x'`);
+  await O.post("settings_save", { values: { records_on_server: true } });
+  T = await phone("srvT", { cfg: { hub: true }, fetch: phoneFetch(O), idb: tIdb });
+  await T.sync(); await T.sync();
+  const tx2 = await T.get("entries", R + "-x");
+  ok("trial PC on the server: it keeps its own copy", T.w.__ssiSync.state().hub.onServer === true && tx2.status === "imported" && JSON.stringify(tx2) === JSON.stringify(tx), [tx2, T.status()]);
+  ok("...and the server now has it, {} kept", JSON.stringify((await srv(R + "-x")).data) === JSON.stringify(tx), (await srv(R + "-x")).data);
+  ok("...nothing left waiting", T.dirty().length === 0, T.dirty());
+  await O.post("settings_save", { values: { records_on_server: false } });
+  await T.sync(); await T.sync();
+  ok("switched off: the next switch on starts afresh", T.w.__ssiSync.state().hub.onServer === false && !T.w.__ssiSync.state().meta.hubPulled, T.w.__ssiSync.state().meta.hubPulled);
   console.log("FAILS " + fails()); process.exit(fails() ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(2); });
