@@ -73,7 +73,7 @@ function ms_identity(string $idToken): array {
 // Google signs the token; it must be for our Client ID, from Google's own issuer, carry our nonce, and Google must say the email is confirmed
 // (email_verified). An email Google does not vouch for may only ask for access, never open an existing person (same as Microsoft).
 // The Google Client ID is public (it is in every sign-in link), so the Hidelogic one is kept here; a server's config may set its own.
-const HL_GOOGLE_CLIENT_ID = '';
+const HL_GOOGLE_CLIENT_ID = '737495392579-m92vh00mekn0v135our4lu31khiouehf.apps.googleusercontent.com';   // Google Cloud project Hidelogic, client "Hidelogic web"
 function g_client_id(): ?string { $id = cfg()['google']['client_id'] ?? HL_GOOGLE_CLIENT_ID; return $id === '' ? null : $id; }
 function g_identity(string $idToken): array {
     $g = cfg()['google'] ?? []; $g['client_id'] = g_client_id(); if (!$g['client_id']) fail('Google sign-in is not set up', 503);
