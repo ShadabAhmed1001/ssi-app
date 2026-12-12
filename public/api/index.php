@@ -81,6 +81,11 @@ case 'signin_ms':    // step 2: the Microsoft id_token from the sign-in page; th
     [$email, $name, $sub, $ok] = ms_identity(str_in($b, 'id_token', 8000));
     out(signin_email($email, $name, 'microsoft', $sub, slug_in($b, 'factory'), $ok));
 
+case 'signin_g':     // step 2 for Google (12-Dec-2026): the Google id_token from the sign-in page, checked the same way
+    $b = body();
+    [$email, $name, $sub, $ok] = g_identity(str_in($b, 'id_token', 8000));
+    out(signin_email($email, $name, 'google', $sub, slug_in($b, 'factory'), $ok));
+
 case 'signout':
     body(); session_end(); out(['ok' => true]);
 

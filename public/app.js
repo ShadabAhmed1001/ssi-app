@@ -80,14 +80,16 @@ function signinPage() {
   const needFac = !(ME && ME.only_factory) && !qs.get('f');
   const msBtn = h('button', { class: 'ms' }, h('i', {}, h('b', { style: 'background:#f25022' }), h('b', { style: 'background:#7fba00' }), h('b', { style: 'background:#00a4ef' }), h('b', { style: 'background:#ffb900' })), 'Sign in with Microsoft');
   msBtn.addEventListener('click', busy(msBtn, () => msStart(fac.value.trim().toLowerCase())));
+  const gBtn = h('button', { class: 'g' }, h('img', { src: 'google.svg', alt: '' }), 'Sign in with Google');
+  gBtn.addEventListener('click', busy(gBtn, () => gStart(fac.value.trim().toLowerCase())));
   const kids = [
     h('img', { class: 'logo', src: 'logo.svg', alt: '' }),
     h('h1', {}, b.brand_name || 'Hidelogic'), h('p', { class: 'tag' }, b.brand_tagline || ''),
     h('div', { class: 'card' },
       needFac ? h('label', { class: 'f' }, h('span', {}, 'Factory'), fac) : null,
       msBtn,
-      h('button', { class: 'sec', disabled: true, title: 'Coming soon' }, 'Sign in with Google (coming soon)'),
-      h('p', { class: 'small muted' }, 'Use your own Microsoft account (Outlook, Hotmail or work). The first time, the owner has to let you in.')),
+      gBtn,
+      h('p', { class: 'small muted' }, 'Use your own Google account (Gmail) or Microsoft account (Outlook, Hotmail or work). The first time, the owner has to let you in.')),
   ];
   if (ME.setup_needed) kids.push(h('p', { class: 'small muted' }, 'This server is not set up yet. Run the setup first.'));
   if (ME.dev) kids.push(devBox(fac));
@@ -99,24 +101,36 @@ async function msStart(factory) {
   const n = await post('nonce');
   if (!n.microsoft) throw new Error('Microsoft sign-in is not set up on this server yet');
   const state = crypto.getRandomValues(new Uint32Array(4)).join('-');
-  sessionStorage.setItem('hl_state', state); sessionStorage.setItem('hl_fac', factory);
+  sessionStorage.setItem('hl_state', state); sessionStorage.setItem('hl_fac', factory); sessionStorage.setItem('hl_prov', 'ms');
   const p = new URLSearchParams({ client_id: n.microsoft, response_type: 'id_token', response_mode: 'fragment', scope: 'openid profile email',
     redirect_uri: location.origin + location.pathname, nonce: n.nonce, state, prompt: 'select_account' });
   location.assign('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?' + p);
 }
+// Google (12-Dec-2026): the same steps as Microsoft; Google sends the id_token back in the address, and the server checks it
+async function gStart(factory) {
+  if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(factory)) throw new Error('Type your factory\'s short name');
+  const n = await post('nonce');
+  if (!n.google) throw new Error('Google sign-in is not set up on this server yet');
+  const state = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  sessionStorage.setItem('hl_state', state); sessionStorage.setItem('hl_fac', factory); sessionStorage.setItem('hl_prov', 'g');
+  const p = new URLSearchParams({ client_id: n.google, response_type: 'id_token', scope: 'openid email profile',
+    redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ''), nonce: n.nonce, state, prompt: 'select_account' });
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
+}
 async function msReturn(frag) {
   const want = sessionStorage.getItem('hl_state'); const fac = sessionStorage.getItem('hl_fac');
-  sessionStorage.removeItem('hl_state');
-  if (frag.has('error')) { toast(frag.get('error_description') ? 'Microsoft: ' + frag.get('error_description').split('\n')[0] : 'Sign-in was cancelled', true); return; }
+  const g = sessionStorage.getItem('hl_prov') === 'g'; const who = g ? 'Google' : 'Microsoft';
+  sessionStorage.removeItem('hl_state'); sessionStorage.removeItem('hl_prov');
+  if (frag.has('error')) { toast(frag.get('error_description') ? who + ': ' + frag.get('error_description').split('\n')[0] : 'Sign-in was cancelled', true); return; }
   if (!want || frag.get('state') !== want) { toast('That sign-in was not started here. Try again.', true); return; }
-  try { await post('signin_ms', { id_token: frag.get('id_token'), factory: fac }); localStorage.setItem('hl_factory', fac); }
+  try { await post(g ? 'signin_g' : 'signin_ms', { id_token: frag.get('id_token'), factory: fac }); localStorage.setItem('hl_factory', fac); }
   catch (e) { toast(e.message, true); }
 }
 // first visit to a fresh server: the setup code from the server's config makes the first factory and its owner (who is also the seller)
 function setupPage() {
   $('#bar').hidden = true;
   const f = { code: h('input', { autocomplete: 'off' }), factory_name: h('input', { placeholder: 'e.g. S. S. International' }), slug: h('input', { placeholder: 'e.g. ssi', autocapitalize: 'none' }),
-    owner_email: h('input', { type: 'email', placeholder: 'your Microsoft account email' }), owner_name: h('input') };
+    owner_email: h('input', { type: 'email', placeholder: 'your Google or Microsoft account email' }), owner_name: h('input') };
   const lab = (t, e, n) => h('label', { class: 'f' }, h('span', {}, t), e, n ? h('span', { class: 'small muted' }, n) : null);
   const go = h('button', {}, 'Set up');
   go.addEventListener('click', busy(go, async () => {
@@ -126,7 +140,7 @@ function setupPage() {
   view(h('div', { class: 'signin' }, h('img', { class: 'logo', src: 'logo.svg', alt: '' }), h('h1', {}, 'Set up ' + ((ME.brand || {}).brand_name || 'Hidelogic')),
     h('p', { class: 'tag' }, 'One time only, on a new server.'),
     h('div', { class: 'card' }, lab('Setup code', f.code, 'From the server\'s setup file'), lab('Factory name', f.factory_name), lab('Short name', f.slug, 'Small letters, numbers or -; used in links'),
-      lab('Owner\'s email', f.owner_email, 'The owner signs in with this Microsoft account'), lab('Owner\'s name', f.owner_name), go)));
+      lab('Owner\'s email', f.owner_email, 'The owner signs in with this Google or Microsoft account'), lab('Owner\'s name', f.owner_name), go)));
 }
 function devBox(fac) {   // test servers only (the server refuses dev_signin unless its config says dev)
   const em = h('input', { placeholder: 'email' }); const btn = h('button', { class: 'sec' }, 'Test sign-in');
@@ -372,7 +386,7 @@ async function sellerPage() {
   bsave.addEventListener('click', busy(bsave, async () => { const v = {}; for (const [k] of bf) v[k] = bi[k].value.trim(); const r = await post('brand_save', { values: v }); ME.brand = r.brand; brand(r.brand); toast('Brand saved'); }));
   view(h('h1', {}, 'Factories'), h('p', { class: 'muted' }, 'Only you (the seller) see this page.'),
     facCards,
-    h('h2', {}, 'Add a factory'), h('div', { class: 'card' }, h('div', { class: 'grid2' }, lab('Factory name', nf.name), lab('Short name', nf.slug), lab('Owner\'s email (Microsoft account)', nf.owner_email), lab('Owner\'s name', nf.owner_name), lab('Plan', nf.plan_id)), add),
+    h('h2', {}, 'Add a factory'), h('div', { class: 'card' }, h('div', { class: 'grid2' }, lab('Factory name', nf.name), lab('Short name', nf.slug), lab('Owner\'s email (Google or Microsoft account)', nf.owner_email), lab('Owner\'s name', nf.owner_name), lab('Plan', nf.plan_id)), add),
     h('h2', {}, 'Plans'), plans.map(planCard), h('h3', {}, 'New plan'), planCard(null),
     h('h2', {}, 'Brand'), h('div', { class: 'card' }, h('div', { class: 'grid2' }, bf.map(([k, l]) => lab(l, (bi[k] = h('input', { value: br[k] || '', type: k.includes('color') || k.includes('accent') ? 'color' : 'text' }))))), bsave));
 }

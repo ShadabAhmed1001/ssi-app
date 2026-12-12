@@ -1,5 +1,5 @@
 <?php
-// Sign-in tokens from Microsoft (and later Google): the provider's signature is checked on the server (piece 2, 10-Dec-2026).
+// Sign-in tokens from Microsoft and Google: the provider's signature is checked on the server (piece 2, 10-Dec-2026; Google 12-Dec-2026).
 // RS256 against the provider's published keys, then issuer, audience, expiry and the one-time nonce the sign-in page made.
 declare(strict_types=1);
 
@@ -68,4 +68,18 @@ function ms_identity(string $idToken): array {
     $email = strtolower((string)($c['email'] ?? '')); if ($email === '' && $tid === MS_CONSUMER_TENANT) $email = strtolower((string)($c['preferred_username'] ?? ''));
     $verified = $tid === MS_CONSUMER_TENANT || !empty($c['xms_edov']);
     return [$email, (string)($c['name'] ?? ''), $tid . ':' . $oid, $verified];
+}
+// Google: a Gmail or Google Workspace account (12-Dec-2026). Returns [email, name, subject, email_verified].
+// Google signs the token; it must be for our Client ID, from Google's own issuer, carry our nonce, and Google must say the email is confirmed
+// (email_verified). An email Google does not vouch for may only ask for access, never open an existing person (same as Microsoft).
+function g_identity(string $idToken): array {
+    $g = cfg()['google'] ?? []; if (empty($g['client_id'])) fail('Google sign-in is not set up', 503);
+    $c = jwt_claims($idToken, $g['jwks'] ?? 'https://www.googleapis.com/oauth2/v3/certs');
+    $aud = $c['aud'] ?? ''; if (!(is_string($aud) ? $aud === $g['client_id'] : (is_array($aud) && in_array($g['client_id'], $aud, true)))) fail('Bad sign-in token', 401);
+    if (isset($c['azp']) && $c['azp'] !== $g['client_id']) fail('Bad sign-in token', 401);
+    if (!in_array($c['iss'] ?? '', ['https://accounts.google.com', 'accounts.google.com'], true)) fail('Bad sign-in token', 401);
+    $sub = (string)($c['sub'] ?? ''); if (!preg_match('/^[0-9A-Za-z_-]{1,64}$/', $sub)) fail('Bad sign-in token', 401);
+    if (!nonce_ok((string)($c['nonce'] ?? ''))) fail('The sign-in was not started here. Try again.', 401);
+    $verified = ($c['email_verified'] ?? false) === true || ($c['email_verified'] ?? '') === 'true';
+    return [strtolower((string)($c['email'] ?? '')), (string)($c['name'] ?? ''), $sub, $verified];
 }
