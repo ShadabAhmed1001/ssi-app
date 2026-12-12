@@ -151,6 +151,7 @@ function own_people_ids(array $u): array {
     $o = [];
     if (!empty($u['ms_sub'])) $o[] = 'ms_' . substr((string)$u['ms_sub'], strpos((string)$u['ms_sub'], ':') + 1);
     if (!empty($u['dev_sub'])) $o[] = 'dev_' . preg_replace('/[^A-Za-z0-9_.:\-]/', '', (string)$u['dev_sub']);
+    $o[] = 'hl_' . (int)$u['id'];   // (12-Dec-2026) records kept on the server: a phone with no Microsoft sign-in names itself after the Hidelogic person
     return $o;
 }
 function may_change(array $u, string $col, array $data, ?array $old, bool $delete, string $id = ''): ?string {
@@ -194,13 +195,17 @@ function col_in($c): string { if (!is_string($c) || !in_array($c, SYNC_COLS, tru
 function docid_in($i): string { if (!is_string($i) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $i)) fail('Bad record id'); return $i; }
 
 // one change from a phone: added, changed or deleted. Same data sent again changes nothing (a resend is harmless).
-function push_one(array $u, string $col, string $id, ?array $data, bool $delete, bool $import = false): array {
+// $base (12-Dec-2026, records kept on the server): the version of the record the phone last had. When someone else changed it since,
+// the newer of the two copies wins (by the time each phone stamped it, as with OneDrive); the copy that lost is kept in the history and
+// the phone is sent the winner. Shared invoice settings (invset) are always sent back to be joined on the phone.
+// Every version written is kept in doc_hist, so a change or a delete can be undone by the owner.
+function push_one(array $u, string $col, string $id, ?array $data, bool $delete, bool $import = false, ?int $base = null, string $kind = ''): array {
     $fid = (int)$u['factory_id'];
     $old = row('SELECT * FROM docs WHERE factory_id=? AND col=? AND id=? FOR UPDATE', [$fid, $col, $id]);
-    if ($delete && (!$old || $old['data'] === null)) return ['ok' => true, 'same' => true];
+    if ($delete && (!$old || $old['data'] === null)) return ['ok' => true, 'same' => true, 'rev' => $old ? (int)$old['rev'] : 0];
     if (!$import && ($why = may_change($u, $col, $delete ? [] : ($data ?? []), $old, $delete, $id))) return ['error' => $why];
+    $hidden = $import ? [] : money_hidden($u);
     if (!$delete) {
-        $hidden = $import ? [] : money_hidden($u);
         if ($old && $old['data'] !== null) $data = keep_doc($col, $data, json_decode((string)$old['data'], true), $hidden, $import || !empty($u['is_owner']));
         // (12-Dec-2026) money a person may not see, they may not set either (a new record, or a money key the stored copy did not have)
         if ($hidden) $data = strip_money_new($col, $data, $old && $old['data'] !== null ? json_decode((string)$old['data'], true) : null, $hidden);
@@ -208,10 +213,51 @@ function push_one(array $u, string $col, string $id, ?array $data, bool $delete,
         if (strlen($json) > 500000) return ['error' => 'This record is too big'];
         if ($old && $old['data'] === $json) return ['ok' => true, 'same' => true, 'rev' => (int)$old['rev']];
     } else $json = null;
+    // someone else changed (or deleted) the record after this phone last had it
+    if ($base !== null && $old && (int)$old['rev'] !== $base && !$delete) {
+        $stored = $old['data'] === null ? null : json_decode((string)$old['data'], true);
+        $theirs = is_array($stored) ? (string)($stored['_at'] ?? '') : '';
+        if ($col === 'invset' && $stored !== null) return ['conflict' => true, 'join' => true, 'rev' => (int)$old['rev'], 'data' => strip_doc($col, $stored, $hidden)];
+        if ($stored === null || strcmp($theirs, (string)($data['_at'] ?? '')) > 0) {
+            hist_add($fid, $col, $id, $json, 'lost', 0, (int)$u['id']);
+            return ['conflict' => true, 'rev' => (int)$old['rev'], 'data' => $stored === null ? null : strip_doc($col, $stored, $hidden)];
+        }
+    }
     $rev = next_rev($fid);
     if ($old) q('UPDATE docs SET data=?, changed_by=?, rev=?, changed_at=? WHERE factory_id=? AND col=? AND id=?', [$json, $u['id'], $rev, now(), $fid, $col, $id]);
     else q('INSERT INTO docs (factory_id, col, id, data, made_by, changed_by, rev, changed_at) VALUES (?,?,?,?,?,?,?,?)', [$fid, $col, $id, $json, $import ? null : $u['id'], $u['id'], $rev, now()]);
+    // the history: the copy from before history was kept goes in first, so the first change made since can be undone too
+    if ($old && !row('SELECT id FROM doc_hist WHERE factory_id=? AND col=? AND doc_id=? LIMIT 1', [$fid, $col, $id]))
+        q('INSERT INTO doc_hist (factory_id, col, doc_id, data, kind, rev, by_user, at) VALUES (?,?,?,?,?,?,?,?)', [$fid, $col, $id, $old['data'], 'before', (int)$old['rev'], $old['changed_by'], $old['changed_at']]);
+    hist_add($fid, $col, $id, $json, $kind ?: ($delete ? 'delete' : ($old && $old['data'] !== null ? 'edit' : 'add')), $rev, (int)$u['id']);
     return ['ok' => true, 'rev' => $rev];
+}
+function hist_add(int $fid, string $col, string $id, ?string $json, string $kind, int $rev, ?int $by): void {
+    q('INSERT INTO doc_hist (factory_id, col, doc_id, data, kind, rev, by_user, at) VALUES (?,?,?,?,?,?,?,?)', [$fid, $col, $id, $json, $kind, $rev, $by, now()]);
+}
+// a few words that say which record this is, for the owner's history page (never shown to staff)
+const COL_WORDS = ['entries' => 'Entry', 'invoices' => 'Invoice', 'invset' => 'Invoice settings', 'quotes' => 'Quote', 'payments' => 'Payment', 'audits' => 'Stock count', 'people' => 'Name', 'runs' => 'Run'];
+function doc_label(string $col, ?array $d): string {
+    $w = [COL_WORDS[$col] ?? $col];
+    if (is_array($d)) {
+        if (isset($d['type']) && is_string($d['type'])) $w[] = str_replace('_', ' ', $d['type']);
+        foreach (['lot_no', 'vno', 'tally_no', 'temp', 'po_no', 'party', 'customer', 'name', 'item', 'chem', 'process'] as $k)
+            if (isset($d[$k]) && (is_string($d[$k]) || is_int($d[$k])) && (string)$d[$k] !== '') $w[] = mb_substr((string)$d[$k], 0, 40);
+        if (isset($d['data']) && is_array($d['data'])) foreach (['lot_no', 'name', 'item', 'party'] as $k) if (isset($d['data'][$k]) && is_string($d['data'][$k]) && $d['data'][$k] !== '') { $w[] = mb_substr($d['data'][$k], 0, 40); break; }
+        $dt = $d['date'] ?? ($d['created_at'] ?? null); if (is_string($dt) && $dt !== '') $w[] = substr($dt, 0, 10);
+    }
+    return implode(' · ', array_slice(array_values(array_unique($w)), 0, 6));
+}
+// what changed between two versions, as "key: old → new" lines (top-level keys; long values shortened)
+function doc_diff(?array $a, ?array $b): array {
+    if ($a === null || $b === null) return [];
+    $out = []; $sh = function ($v) { $t = is_scalar($v) || $v === null ? var_export($v, true) : json_encode($v, JSON_UNESCAPED_UNICODE); $t = trim((string)$t, "'"); return mb_strlen($t) > 60 ? mb_substr($t, 0, 57) . '…' : $t; };
+    foreach (array_unique(array_merge(array_keys($a), array_keys($b))) as $k) {
+        if (in_array($k, ['_at', '_by'], true)) continue;
+        $x = $a[$k] ?? null; $y = $b[$k] ?? null; if ($x === $y) continue;
+        $out[] = $k . ': ' . $sh($x) . ' → ' . $sh($y); if (count($out) >= 8) { $out[] = '…'; break; }
+    }
+    return $out;
 }
 
 // ---------------------------------------------------------------- base data

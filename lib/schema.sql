@@ -95,3 +95,39 @@ CREATE TABLE IF NOT EXISTS bases (
   is_current TINYINT NOT NULL DEFAULT 1,
   KEY fc (factory_id, is_current)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- piece 5 (12-Dec-2026): change history. Every version of every record the server keeps, so a changed or deleted record can be
+-- brought back by the owner. data NULL = the record was deleted at that point.
+CREATE TABLE IF NOT EXISTS doc_hist (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  factory_id INT NOT NULL,
+  col VARCHAR(20) NOT NULL,
+  doc_id VARCHAR(80) NOT NULL,
+  data MEDIUMTEXT NULL,
+  kind VARCHAR(10) NOT NULL,                  -- add | edit | delete | restore | lost (a phone's change that lost to a newer one) | before (the copy from before history was kept)
+  rev BIGINT NOT NULL DEFAULT 0,
+  by_user INT NULL,
+  at DATETIME NOT NULL,
+  KEY fd (factory_id, col, doc_id, id),
+  KEY fa (factory_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- step 5 (12-Dec-2026): each factory's own backup place (the owner's Google Drive or OneDrive), and what the nightly backup did
+CREATE TABLE IF NOT EXISTS backup_targets (
+  factory_id INT PRIMARY KEY,
+  provider VARCHAR(10) NOT NULL,              -- google | onedrive
+  account VARCHAR(190) NOT NULL DEFAULT '',   -- the account's email, shown in settings
+  token TEXT NOT NULL,                        -- the refresh token, sealed with the server's backup key (lib/backup.php)
+  folder VARCHAR(200) NOT NULL DEFAULT '',    -- Google: the Hidelogic folder's id; OneDrive: the app's own folder
+  keep_n INT NOT NULL DEFAULT 7,
+  connected_by INT NULL, connected_at DATETIME NOT NULL,
+  last_try DATETIME NULL, last_ok DATETIME NULL, last_error VARCHAR(300) NULL, last_file VARCHAR(120) NULL, last_bytes INT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS backup_states (
+  state CHAR(32) PRIMARY KEY,
+  factory_id INT NOT NULL,
+  user_id INT NOT NULL,
+  provider VARCHAR(10) NOT NULL,
+  exp DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

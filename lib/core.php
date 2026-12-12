@@ -30,7 +30,7 @@ function db(): PDO {
     // (12-Dec-2026) no gap locks: two phones sending new records at once deadlocked ("Something went wrong") and the record was not saved
     $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
     // first run: make the tables (schema.sql only adds what is missing)
-    if (!$pdo->query("SHOW TABLES LIKE 'bases'")->fetch()) {   // the newest table: a server set up before it gets the new tables (all CREATE IF NOT EXISTS)
+    if (!$pdo->query("SHOW TABLES LIKE 'backup_states'")->fetch()) {   // the newest table: a server set up before it gets the new tables (all CREATE IF NOT EXISTS)
         foreach (preg_split('/;\s*\n/', (string)file_get_contents(__DIR__ . '/schema.sql')) as $sql) {
             $sql = trim(preg_replace('/^--.*$/m', '', $sql)); if ($sql !== '') $pdo->exec($sql);
         }

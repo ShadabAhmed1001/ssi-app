@@ -77,3 +77,6 @@ details.more summary { cursor: pointer; padding: 12px 0; font-weight: 600; color
 .unsaved { color: #8a5414; font-weight: 600; }
 a.back { font-size: 16px; text-decoration: none; }
 @media (max-width: 640px) { .choices { grid-template-columns: 1fr; } .row.btns button { flex: 1; } }
+.hrow { padding: 10px 0; border-bottom: 1px solid var(--line); } .hrow:last-child { border-bottom: 0; }
+.diff { margin: 4px 0 0; color: var(--muted); font-family: ui-monospace, Menlo, monospace; word-break: break-word; }
+pre.small { white-space: pre-wrap; word-break: break-word; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 300px; overflow: auto; }

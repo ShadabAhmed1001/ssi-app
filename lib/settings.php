@@ -51,6 +51,9 @@ const SETTINGS = [
     // people (12-Dec-2026): the production app hides what each person's ticks don't allow. Off until the owner switches it on;
     // the server checks every record it is sent either way.
     'app_follows_ticks' => ['t' => 'bool', 'd' => false, 'g' => 'People', 'l' => 'The production app follows each person\'s choices (hides menus, buttons and money they are not given)'],
+    // records (12-Dec-2026): where the production app keeps its records. Off: OneDrive, as before (the owner's phone copies them here).
+    // On: here on the server; phones work without internet and send their changes when it comes back. Only the owner switches it.
+    'records_on_server' => ['t' => 'bool', 'd' => false, 'g' => 'Records', 'l' => 'Keep the production app\'s records on this server instead of OneDrive'],
     // attendance (as the attendance server has them)
     'duty_start' => ['t' => 'time', 'd' => '09:00', 'g' => 'Attendance', 'l' => 'Duty starts'],
     'duty_end' => ['t' => 'time', 'd' => '19:00', 'g' => 'Attendance', 'l' => 'Duty ends'],
@@ -60,6 +63,8 @@ const SETTINGS = [
     'grace_minutes' => ['t' => 'int', 'd' => 0, 'min' => 0, 'max' => 120, 'g' => 'Attendance', 'l' => 'Grace minutes'],
     'leave_paid' => ['t' => 'bool', 'd' => false, 'g' => 'Attendance', 'l' => 'Leave is paid'],
 ];
+// settings only the owner changes, even for someone with the Settings tick (who follows which ticks; where the records live)
+const OWNER_ONLY_SETTINGS = ['app_follows_ticks', 'records_on_server'];
 // the platform's own settings (factory 0): the product's name and look, so a rename needs no code change
 const PLATFORM_SETTINGS = [
     'brand_name' => ['t' => 'text', 'd' => 'Hidelogic', 'g' => 'Brand', 'l' => 'Product name'],

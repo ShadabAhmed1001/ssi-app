@@ -59,6 +59,7 @@ async function load() {
   const nav = [['home', 'Home']];
   if (ME.perms.sections.users) nav.push(['people', 'People']);
   if (ME.perms.sections.settings) nav.push(['settings', 'Settings']);
+  if (ME.user.owner) nav.push(['changes', 'Changes']);
   if (ME.user.super) nav.push(['seller', 'Factories']);
   $('#nav').replaceChildren(...nav.map(([k, l]) => h('a', { href: '#/' + k, 'data-k': k }, l)));
   route();
@@ -66,8 +67,9 @@ async function load() {
 function route() {
   if (!ME || !ME.perms) return;
   const [, page, id] = location.hash.split('/');
-  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === (page === 'person' ? 'people' : page || 'home')));
-  const pages = { people: peoplePage, person: () => personPage(+id), settings: settingsPage, seller: sellerPage };
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.k === (page === 'person' ? 'people' : page === 'record' ? 'changes' : page || 'home')));
+  const pages = { people: peoplePage, person: () => personPage(+id), settings: settingsPage, seller: sellerPage, changes: changesPage,
+    record: () => recordPage(decodeURIComponent(id || ''), decodeURIComponent(location.hash.split('/')[3] || '')) };
   (pages[page] || homePage)().catch((e) => view(h('div', { class: 'card' }, h('p', {}, e.message))));
 }
 
@@ -169,8 +171,10 @@ async function homePage() {
         : h('p', { class: 'muted' }, 'Nobody is waiting. ', h('a', { href: '#/people' }, 'See everyone')),
       h('p', { class: 'small muted' }, u.filter((x) => x.status === 'active').length + ' people can use the app')));
   }
+  if (ME.user.owner) { try { const b = await get('backup_status'); if (b.connected && b.warn) cards.push(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Backups'), h('p', {}, h('span', { class: 'pill warn' }, 'Needs attention'), ' ', b.warn, ' ', h('a', { href: '#/settings' }, 'Open Settings')))); } catch (e) { /* older server */ } }
   cards.push(h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Production app'),
-    h('p', { class: 'muted' }, 'The SSI Production app, opened from this server. For now it still works with OneDrive as before; on the owner\'s phone it also copies every record here.'),
+    h('p', { class: 'muted' }, ME.settings.records_on_server ? 'The SSI Production app, opened from this server. Its records are kept here: every change is saved on this server, and phones without internet send theirs when it comes back.'
+      : 'The SSI Production app, opened from this server. For now it still works with OneDrive as before; on the owner\'s phone it also copies every record here.'),
     h('a', { class: 'btn', href: 'app/' }, 'Open the production app')));
   view(cards);
 }
@@ -332,7 +336,7 @@ async function settingsPage() {
       inputs[k] = () => [...el.querySelectorAll('input:checked')].map((i) => i.value);
       return h('div', { class: 'f' }, h('span', { class: 'small muted' }, d.label), el);
     }
-    if (d.type === 'bool') { el = h('input', { type: 'checkbox', checked: !!v, disabled: !canEdit || (k === 'app_follows_ticks' && !ME.user.owner) }); inputs[k] = () => el.checked; return h('div', { class: 'checks' }, h('label', {}, el, d.label)); }
+    if (d.type === 'bool') { el = h('input', { type: 'checkbox', checked: !!v, disabled: !canEdit || ((k === 'app_follows_ticks' || k === 'records_on_server') && !ME.user.owner) }); inputs[k] = () => el.checked; return h('div', { class: 'checks' }, h('label', {}, el, d.label)); }
     if (d.type === 'choice') { el = h('select', { disabled: !canEdit }, d.choices.map((x) => h('option', { value: x, selected: x === v }, x))); inputs[k] = () => el.value; }
     else if (d.type === 'list') { el = h('textarea', { disabled: !canEdit, placeholder: 'One per line' }); el.value = (v || []).join('\n'); inputs[k] = () => el.value.split('\n').map((x) => x.trim()).filter(Boolean); }
     else if (d.type === 'int') { el = h('input', { type: 'number', value: v, disabled: !canEdit }); inputs[k] = () => el.value; }
@@ -346,9 +350,70 @@ async function settingsPage() {
     if (!Object.keys(vals).length) return toast('Nothing changed');
     await post('settings_save', { values: vals }); toast('Saved'); settingsPage();
   }));
+  if (location.hash.split('/')[2] === 'backup-ok') { history.replaceState(null, '', location.pathname + '#/settings'); toast('Drive connected. The first backup is being made.'); post('backup_now').then(() => settingsPage()).catch(() => {}); }
   view(h('h1', {}, 'Settings'), h('p', { class: 'muted' }, canEdit ? 'Change anything here; the app follows it.' : 'You can look at these. Only people allowed can change them.'),
+    ME.user.owner ? await backupCard() : null,
     Object.entries(groups).map(([g, list]) => h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, g), h('div', { class: 'grid2' }, list.map(([k, d]) => field(k, d))))),
     canEdit ? h('div', { class: 'save-bar' }, save) : null);
+}
+
+// ---------- backups to the owner's own drive (12-Dec-2026): one button, then every night by itself
+async function backupCard() {
+  let s; try { s = await get('backup_status'); } catch (e) { return null; }
+  const card = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Backups'));
+  const connect = (p, name) => { const b = h('button', { class: s.connected ? 'sec' : '' }, (s.connected ? 'Use ' : 'Connect ') + name + (s.connected ? ' instead' : ''));
+    b.addEventListener('click', busy(b, async () => { const r = await post('backup_connect', { provider: p }); location.assign(r.url); })); return b; };
+  const choices = Object.entries(s.providers || {}).filter(([p]) => !s.connected || p !== s.provider).map(([p, n]) => connect(p, n));
+  if (!s.connected) {
+    card.append(h('p', {}, 'Keep a copy of all your records in your own Google Drive or OneDrive, made every night by itself. Hidelogic can only see its own backup folder there, nothing else in your drive.'),
+      choices.length ? h('div', { class: 'row' }, choices) : h('p', { class: 'small muted' }, 'Backups are not set up on this server yet.'));
+    return card;
+  }
+  const now = h('button', {}, 'Back up now');
+  now.addEventListener('click', busy(now, async () => { const r = await post('backup_now'); toast(r.result.ok ? 'Backup made' : r.result.error, !r.result.ok); settingsPage(); }));
+  const off = h('button', { class: 'link' }, 'Disconnect');
+  off.addEventListener('click', busy(off, async () => { if (!confirm('Stop the nightly backups? The backups already in your drive stay there.')) return; await post('backup_disconnect'); toast('Disconnected'); settingsPage(); }));
+  card.append(...[
+    h('p', {}, 'Every night a backup goes to your ', h('strong', {}, s.provider_name), s.account ? ' (' + s.account + ')' : '', ', in the folder ', h('strong', {}, s.provider === 'google' ? 'Hidelogic backups' : 'Apps › Hidelogic'), '. The newest ' + s.keep + ' are kept.'),
+    h('p', {}, 'Last backup: ', h('strong', {}, s.last_ok ? when(s.last_ok) : 'not yet'), s.last_bytes ? h('span', { class: 'small muted' }, ' · ' + Math.max(1, Math.round(s.last_bytes / 1024)) + ' KB') : null),
+    s.warn ? h('p', {}, h('span', { class: 'pill warn' }, 'Needs attention'), ' ', s.warn) : null,
+    h('div', { class: 'row' }, now, choices, off)].filter(Boolean));
+  return card;
+}
+
+// ---------- changes (12-Dec-2026, owner only): every change to the production app's records is kept, so the owner can bring one back
+const KIND = { add: 'Added', edit: 'Changed', delete: 'Deleted', restore: 'Brought back', lost: 'Not kept' };
+const recLink = (c, id, label) => h('a', { href: '#/record/' + encodeURIComponent(c) + '/' + encodeURIComponent(id) }, label || id);
+async function changesPage(before) {
+  const [{ deleted }, { changes, more }] = await Promise.all([get('changes&deleted=1'), get('changes' + (before ? '&before=' + before : ''))]);
+  const back = (hist, what) => { const b = h('button', { class: 'sec' }, what); b.addEventListener('click', busy(b, async () => { const r = await post('restore', { hist }); toast(r.same ? 'It is already like that' : 'Done. Phones get it at their next sync.'); changesPage(before); })); return b; };
+  const delCard = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Deleted records'),
+    deleted.length ? h('p', { class: 'small muted' }, 'Anything deleted from the app can be brought back as it was just before it was deleted.') : h('p', { class: 'muted' }, 'Nothing has been deleted.'),
+    deleted.slice(0, 30).map((d) => h('div', { class: 'row hrow' }, h('div', { class: 'grow' }, recLink(d.col, d.id, d.label), h('div', { class: 'small muted' }, 'Deleted ' + when(d.at) + (d.by ? ' by ' + d.by : ''))),
+      d.hist ? back(d.hist, 'Bring back') : h('span', { class: 'small muted' }, 'Nothing kept to bring back'))),
+    deleted.length > 30 ? h('p', { class: 'small muted' }, (deleted.length - 30) + ' more deleted records are not shown') : null);
+  const rows = changes.map((c) => h('div', { class: 'hrow' }, h('div', { class: 'row' },
+      h('div', { class: 'grow' }, h('span', { class: 'pill' + (c.kind === 'delete' || c.kind === 'lost' ? ' warn' : '') }, KIND[c.kind] || c.kind), ' ', recLink(c.col, c.id, c.label),
+        h('div', { class: 'small muted' }, when(c.at) + (c.by ? ' · ' + c.by : '') + (c.kind === 'lost' ? ' · this change was made on a phone that had an older copy; a newer change was kept instead' : ''))),
+      c.lost ? back(c.lost, 'Use this one') : c.undo ? back(c.undo, 'Undo') : null),
+    c.diff && c.diff.length ? h('div', { class: 'small diff' }, c.diff.map((x) => h('div', {}, x))) : null));
+  const older = more ? h('button', { class: 'sec' }, 'Older changes') : null;
+  if (older) older.addEventListener('click', () => changesPage(changes[changes.length - 1].hist));
+  view(h('h1', {}, 'Changes'), h('p', { class: 'muted' }, 'Every change made in the production app is kept here. Only you (the owner) see this page.' + (ME.settings.records_on_server ? '' : ' Changes are kept from when the app\'s records are kept on this server.')),
+    before ? null : delCard,
+    h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, before ? 'Older changes' : 'Latest changes'), rows.length ? rows : h('p', { class: 'muted' }, 'No changes yet.'), older));
+}
+async function recordPage(c, id) {
+  const r = await get('history&col=' + encodeURIComponent(c) + '&id=' + encodeURIComponent(id));
+  const rows = r.versions.filter((v) => v.kind !== 'lost' || v.data).map((v, i) => {
+    const b = i === 0 && !r.now_deleted && v.kind !== 'lost' ? h('span', { class: 'pill' }, 'Now') : h('button', { class: 'sec' }, v.deleted ? 'Delete it again' : 'Bring back this one');
+    if (b.tagName === 'BUTTON') b.addEventListener('click', busy(b, async () => { const x = await post('restore', { hist: v.hist }); toast(x.same ? 'It is already like that' : 'Done. Phones get it at their next sync.'); recordPage(c, id); }));
+    const det = v.data ? h('details', {}, h('summary', { class: 'small' }, 'What it held'), h('pre', { class: 'small' }, JSON.stringify(v.data, null, 1))) : h('div', { class: 'small muted' }, 'Deleted');
+    return h('div', { class: 'hrow' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('span', { class: 'pill' + (v.kind === 'delete' || v.kind === 'lost' ? ' warn' : '') }, v.kind === 'before' ? 'Before history' : KIND[v.kind] || v.kind),
+      ' ', h('span', { class: 'small muted' }, when(v.at) + (v.by ? ' · ' + v.by : ''))), b), det);
+  });
+  view(h('p', {}, h('a', { href: '#/changes' }, '← Changes')), h('h1', {}, r.label || id), h('p', { class: 'muted' }, r.now_deleted ? 'This record is deleted now.' : 'Every kept version, newest first.'),
+    h('div', { class: 'card' }, rows.length ? rows : h('p', { class: 'muted' }, 'No versions kept.')));
 }
 
 // ---------- seller: factories, plans, brand

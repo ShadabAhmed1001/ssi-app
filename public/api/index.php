@@ -7,6 +7,7 @@ require __DIR__ . '/../../lib/perms.php';
 require __DIR__ . '/../../lib/settings.php';
 require __DIR__ . '/../../lib/idtoken.php';
 require __DIR__ . '/../../lib/sync.php';
+require __DIR__ . '/../../lib/backup.php';
 
 date_default_timezone_set('Asia/Kolkata');
 security_headers();
@@ -173,12 +174,68 @@ case 'push':   // changes from a phone, up to 500 at a time; each one answered o
         if (!is_string($id) || !preg_match('/^[A-Za-z0-9_.:\-]{1,80}$/', $id)) { $res[] = ['col' => $sc, 'id' => $sid, 'error' => 'Bad record id']; continue; }
         $del = !empty($x['deleted']); $data = $x['data'] ?? null;
         if (!$del && !is_array($data)) { $res[] = ['col' => $c, 'id' => $id, 'error' => 'Record has no data']; continue; }
-        $r = db_retry(fn() => push_one($me, $c, $id, $del ? null : $data, $del));
+        // (12-Dec-2026) the version the phone last had (records kept on the server); none from the copying in the trial
+        $base = isset($x['base']) && is_int($x['base']) && $x['base'] >= 0 ? $x['base'] : null;
+        $r = db_retry(fn() => push_one($me, $c, $id, $del ? null : $data, $del, false, $base));
         $res[] = ['col' => $c, 'id' => $id] + $r;
     }
     $bad = count(array_filter($res, fn($r) => isset($r['error'])));
     if ($bad) audit($me['factory_id'], $me['id'], 'push_refused', $bad . ' of ' . count($res));
     out(['results' => $res]);
+
+case 'get':    // (12-Dec-2026) the server's copy of some records, as this person may see them (after the server refused a change from their phone)
+    $me = need_user(); $b = body(); $list = $b['docs'] ?? null; if (!is_array($list) || count($list) > 500) fail('docs: a list of up to 500 needed');
+    $hidden = money_hidden($me); $o = [];
+    foreach ($list as $x) {
+        if (!is_array($x)) continue; $c = col_in($x['col'] ?? null); $id = docid_in($x['id'] ?? null);
+        $r = row('SELECT data, rev FROM docs WHERE factory_id=? AND col=? AND id=?', [$me['factory_id'], $c, $id]);
+        $d = $r && $r['data'] !== null ? json_decode((string)$r['data'], true) : null;
+        if ($d !== null && !may_see($me, $c, $d)) $d = null;
+        $o[] = ['col' => $c, 'id' => $id, 'data' => $d === null ? null : strip_doc($c, $d, $hidden), 'rev' => $r ? (int)$r['rev'] : 0];
+    }
+    out(['docs' => $o]);
+
+// ---------------------------------------------------------------- change history (12-Dec-2026): the owner can bring back a changed or deleted record
+case 'changes':   // the latest changes, newest first; deleted=1: only the records that are deleted now
+    $me = need_owner(); $fid = $me['factory_id']; $before = max(0, (int)($_GET['before'] ?? 0)); $names = [];
+    foreach (rows('SELECT id, name, email FROM users WHERE factory_id=?', [$fid]) as $p) $names[(int)$p['id']] = $p['name'] ?: $p['email'];
+    if (!empty($_GET['deleted'])) {
+        $o = [];
+        foreach (rows('SELECT col, id, changed_at, changed_by, rev FROM docs WHERE factory_id=? AND data IS NULL ORDER BY changed_at DESC, rev DESC LIMIT 200', [$fid]) as $d) {
+            $last = row('SELECT id, data FROM doc_hist WHERE factory_id=? AND col=? AND doc_id=? AND data IS NOT NULL ORDER BY id DESC LIMIT 1', [$fid, $d['col'], $d['id']]);
+            $o[] = ['col' => $d['col'], 'id' => $d['id'], 'at' => $d['changed_at'], 'by' => $names[(int)$d['changed_by']] ?? '', 'label' => doc_label($d['col'], $last ? json_decode((string)$last['data'], true) : null),
+                    'hist' => $last ? (int)$last['id'] : null];
+        }
+        out(['deleted' => $o]);
+    }
+    $rs = rows('SELECT id, col, doc_id, data, kind, by_user, at FROM doc_hist WHERE factory_id=? AND kind<>\'before\'' . ($before ? ' AND id<' . $before : '') . ' ORDER BY id DESC LIMIT 100', [$fid]);
+    $o = [];
+    foreach ($rs as $h) {
+        $d = $h['data'] === null ? null : json_decode((string)$h['data'], true);
+        $prev = row('SELECT id, data FROM doc_hist WHERE factory_id=? AND col=? AND doc_id=? AND id<? AND kind<>\'lost\' ORDER BY id DESC LIMIT 1', [$fid, $h['col'], $h['doc_id'], $h['id']]);
+        $pd = $prev && $prev['data'] !== null ? json_decode((string)$prev['data'], true) : null;
+        $o[] = ['hist' => (int)$h['id'], 'col' => $h['col'], 'id' => $h['doc_id'], 'kind' => $h['kind'], 'at' => $h['at'], 'by' => $names[(int)$h['by_user']] ?? '',
+                'label' => doc_label($h['col'], $d ?? $pd), 'diff' => $h['kind'] === 'edit' || $h['kind'] === 'restore' ? doc_diff($pd, $d) : [],
+                'undo' => $prev && $h['kind'] !== 'add' && $h['kind'] !== 'lost' ? (int)$prev['id'] : null, 'lost' => $h['kind'] === 'lost' ? (int)$h['id'] : null];
+    }
+    out(['changes' => $o, 'more' => count($rs) === 100]);
+
+case 'history':   // every kept version of one record
+    $me = need_owner(); $c = col_in($_GET['col'] ?? null); $id = docid_in($_GET['id'] ?? null); $names = [];
+    foreach (rows('SELECT id, name, email FROM users WHERE factory_id=?', [$me['factory_id']]) as $p) $names[(int)$p['id']] = $p['name'] ?: $p['email'];
+    $vs = []; foreach (rows('SELECT id, data, kind, by_user, at FROM doc_hist WHERE factory_id=? AND col=? AND doc_id=? ORDER BY id DESC LIMIT 200', [$me['factory_id'], $c, $id]) as $h)
+        $vs[] = ['hist' => (int)$h['id'], 'kind' => $h['kind'], 'at' => $h['at'], 'by' => $names[(int)$h['by_user']] ?? '', 'deleted' => $h['data'] === null, 'data' => $h['data'] === null ? null : json_decode((string)$h['data'], true)];
+    $cur = row('SELECT data, rev FROM docs WHERE factory_id=? AND col=? AND id=?', [$me['factory_id'], $c, $id]);
+    out(['col' => $c, 'id' => $id, 'label' => doc_label($c, $vs && $vs[0]['data'] ? $vs[0]['data'] : ($cur && $cur['data'] ? json_decode((string)$cur['data'], true) : null)), 'versions' => $vs, 'now_deleted' => !$cur || $cur['data'] === null]);
+
+case 'restore':   // put back one kept version as the record's current copy (a version that was a delete: delete it again). Every phone gets it at its next sync.
+    $me = need_owner(); $b = body(); $hid = int_in($b, 'hist');
+    $h = row('SELECT * FROM doc_hist WHERE id=? AND factory_id=?', [$hid, $me['factory_id']]); if (!$h) fail('That version is not kept', 404);
+    $data = $h['data'] === null ? null : json_decode((string)$h['data'], true);
+    $r = db_retry(fn() => push_one($me, $h['col'], $h['doc_id'], $data, $data === null, false, null, 'restore'));
+    if (isset($r['error'])) fail($r['error']);
+    audit($me['factory_id'], $me['id'], 'restore', $h['col'] . '/' . $h['doc_id'] . ' to version ' . $hid);
+    out(['ok' => true, 'same' => !empty($r['same']), 'label' => doc_label($h['col'], $data)]);
 
 case 'base_get':   // the base data the entries are replayed on: this person's copy (money they may not see is emptied)
     $me = need_user(); $b = base_current($me['factory_id']); if (!$b) fail('No base data on the server yet', 404);
@@ -189,6 +246,8 @@ case 'base_get':   // the base data the entries are replayed on: this person's c
 case 'base_put':   // the owner sends new base data (raw bytes; SQLite file). Earlier ones are kept but no longer current.
     $me = need_owner(); $raw = body_raw(60 * 1024 * 1024);
     if (substr($raw, 0, 16) !== "SQLite format 3\0") fail('That is not the app\'s data file');
+    // (12-Dec-2026) records kept on the server: a phone sends the daily tidy-up made from the base it had; another phone's newer one is not replaced
+    if (isset($_GET['parent']) && is_string($_GET['parent'])) { $cur = base_current($me['factory_id']); if ($cur && !hash_equals($cur['name'], $_GET['parent'])) fail('A newer records file is already on the server', 409); }
     $sha = hash('sha256', $raw); $name = 'base-' . date('Ymd-His') . '-' . substr($sha, 0, 8) . '.sqlite';
     $dir = data_dir($me['factory_id']); $tmp = $dir . '/.in-' . bin2hex(random_bytes(6));
     if (file_put_contents($tmp, $raw) !== strlen($raw)) { @unlink($tmp); fail('The server could not store the data file (disk full?)', 500); }
@@ -221,6 +280,7 @@ case 'import':   // one time: the owner brings the records from the old app (One
 case 'hub_status':   // owner: how much is on the server
     $me = need_owner();
     out(['counts' => rows('SELECT col, COUNT(*) n, SUM(data IS NULL) deleted FROM docs WHERE factory_id=? GROUP BY col', [$me['factory_id']]),
+         'history' => (int)(row('SELECT COUNT(*) n FROM doc_hist WHERE factory_id=?', [$me['factory_id']])['n'] ?? 0), 'on_server' => settings_of($me['factory_id'])['records_on_server'],
          'base' => base_current($me['factory_id']), 'rev' => (int)(row('SELECT rev FROM doc_revs WHERE factory_id=?', [$me['factory_id']])['rev'] ?? 0),
          'sqlite' => class_exists('PDO') && in_array('sqlite', PDO::getAvailableDrivers(), true)]);
 
@@ -234,10 +294,34 @@ case 'settings_save':
     $me = need_user(); need($me, 'settings', 'edit'); $b = body();
     if (!isset($b['values']) || !is_array($b['values'])) fail('values needed');
     // who follows which ticks is the owner's to decide: someone with the Settings tick can't switch their own limits off
-    if (!$me['is_owner'] && array_key_exists('app_follows_ticks', $b['values'])) fail('Only the owner can change this', 403);
+    foreach (OWNER_ONLY_SETTINGS as $k) if (!$me['is_owner'] && array_key_exists($k, $b['values'])) fail('Only the owner can change this', 403);
     $c = settings_save($me['factory_id'], $b['values'], $me['id']);
     audit($me['factory_id'], $me['id'], 'settings', implode(',', array_keys($c)));
     out(['ok' => true, 'values' => settings_of($me['factory_id'])]);
+
+// ---------------------------------------------------------------- backups to the owner's own drive (12-Dec-2026, lib/backup.php)
+case 'backup_status':
+    $me = need_owner(); out(bk_status($me['factory_id']));
+
+case 'backup_connect':   // the address the owner's browser goes to, to sign in at Google or Microsoft
+    $me = need_owner(); $b = body(); out(['url' => bk_connect_url($me, str_in($b, 'provider', 10))]);
+
+case 'backup_return':   // Google or Microsoft sends the owner back here (through backup_return.php); a page, not JSON
+    $msg = bk_return($_GET);
+    header('Content-Type: text/html; charset=utf-8'); header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'");
+    if ($msg === '') { header('Location: /#/settings/backup-ok', true, 302); exit; }
+    http_response_code(400);
+    echo '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backups</title><div style="font:16px system-ui;max-width:460px;margin:12vh auto;padding:16px">'
+        . '<p>' . htmlspecialchars($msg, ENT_QUOTES) . '</p><p><a href="/#/settings">Back to Settings</a></p></div>';
+    exit;
+
+case 'backup_now':
+    $me = need_owner(); body(); $r = bk_run($me['factory_id']); audit($me['factory_id'], $me['id'], 'backup_now', $r['ok'] ? $r['file'] : 'failed');
+    out(['result' => $r] + bk_status($me['factory_id']));
+
+case 'backup_disconnect':   // the server forgets the drive sign-in; the backups already in the drive stay there
+    $me = need_owner(); body(); q('DELETE FROM backup_targets WHERE factory_id=?', [$me['factory_id']]); audit($me['factory_id'], $me['id'], 'backup_disconnect');
+    out(bk_status($me['factory_id']));
 
 // ---------------------------------------------------------------- seller tools (platform admin)
 case 'factories':
