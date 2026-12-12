@@ -13,10 +13,17 @@
 // lockSet) or the code from OneDrive (kept on the phone under "gate.pw"). Anyone who knows the owner's Microsoft password
 // can already open all the data in OneDrive, so this weakens nothing. The sign-in here uses its own copy of the Microsoft
 // sign-in (kept in sessionStorage and wiped after), so it never changes which account the app itself syncs with.
+//
+// Hidelogic (12-Dec-2026): when the app is opened from the Hidelogic address (config.js there sets hub: true), a person
+// already signed in to Hidelogic goes straight in, without the app password. The server says who is signed in (/api/?a=me).
+// The pass is kept only in this tab (sessionStorage "gate.hub", up to 12 hours) and the server is asked again at every
+// opening: once they sign out of Hidelogic or are switched off, the tab locks. "Lock the app now" asks for the password
+// in this tab again. On GitHub hub is not set and none of this runs: the password works exactly as before.
 (function () {
   "use strict";
   var DAYS = 30, KEY = "gate.v1", FAILS = "gate.fails", PW = "gate.pw", REC = "gate.rec";
   var cfg = (window.SSI_CONFIG || {});
+  var HUB = !!cfg.hub, HUBK = "gate.hub", NOHUB = "gate.nohub", HUBH = 12;
   var SPEC = /^pbkdf2\$\d+\$[A-Za-z0-9+\/=]+\$[A-Za-z0-9+\/=]+$/;
   function b64(buf) { var s = "", a = new Uint8Array(buf); for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
   function unb64(t) { var s = atob(t), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
@@ -54,7 +61,25 @@
   var iters = +parts[1], salt = parts[2], want = parts[3];
   function derive(pw) { return makeKey(pw, unb64(salt), iters); }
 
-  window.__ssiLock = function () { write(KEY, null); location.reload(); }; // "Lock the app now"
+  function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) {} }
+  window.__ssiLock = function () { write(KEY, null); if (HUB) { ssSet(HUBK, null); ssSet(NOHUB, "1"); } location.reload(); }; // "Lock the app now"
+
+  // Hidelogic: is this person signed in there? true or false only when the server answered; a failure (no internet,
+  // server down, too slow) rejects, and the password is asked as before.
+  function hubSignedIn(ms) {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var t = ctl ? setTimeout(function () { ctl.abort(); }, ms) : 0;
+    return fetch("/api/?a=me", { credentials: "same-origin", cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error("hub " + r.status); return r.json(); })
+      .then(function (j) { return !!(j && j.user && j.user.status === "active" && j.perms); });
+  }
+  function hubPass() {
+    if (!HUB || ssGet(NOHUB)) return false;
+    var p = null; try { p = JSON.parse(ssGet(HUBK) || "null"); } catch (e) {}
+    var now = Date.now();
+    return !!(p && +p.exp > now && +p.exp <= now + HUBH * 36e5 + 6e4);
+  }
 
   // Small built-in SHA-256, so a saved session is checked before the page goes on (no reload needed).
   function sha256sync(bytes) {
@@ -81,6 +106,10 @@
   var good = false;
   try { good = !!(s && s.k && s.exp > now && s.exp <= now + DAYS * 864e5 + 6e4 && sha256sync(unb64(s.k)) === want); } catch (e) {}
   if (good) { try { sessionStorage.removeItem(REC); } catch (e) {} return; } // unlocked: the page loads normally
+  if (hubPass()) {   // signed in to Hidelogic in this tab: the page loads; the server is asked again in the background
+    hubSignedIn(8000).then(function (ok) { if (!ok) { ssSet(HUBK, null); location.reload(); } }, function () { /* offline: keep going */ });
+    return;
+  }
 
   // Locked: stop the rest of the page from running.
   document.write('<plaintext style="display:none">');
@@ -141,9 +170,21 @@
       var box = document.createElement("div");
       box.className = "gate";
       document.body.innerHTML = ""; document.body.appendChild(box);
-      if (sessionStorage.getItem(REC)) recBack(box); else lockForm(box);
+      if (sessionStorage.getItem(REC)) recBack(box);
+      else if (HUB && !ssGet(NOHUB)) hubCheck(box);
+      else lockForm(box);
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
+  }
+
+  // Hidelogic: ask the server first; signed in there means straight in (a reload, so the page starts from the top)
+  function hubCheck(box) {
+    box.innerHTML = '<form><h1>SSI Production</h1><p>Checking your Hidelogic sign-in…</p></form>';
+    hubSignedIn(6000).then(function (ok) {
+      if (!ok) return lockForm(box);
+      ssSet(HUBK, JSON.stringify({ exp: Date.now() + HUBH * 36e5 }));
+      box.querySelector("p").textContent = "Signed in to Hidelogic. Opening…"; location.reload();
+    }, function () { lockForm(box); });
   }
 
   function lockForm(box, note) {
@@ -152,7 +193,8 @@
       '<input id="gpw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>' +
       '<label><input id="gshow" type="checkbox"> Show password</label>' +
       '<button id="gbtn" type="submit">Open the app</button><div class="msg" id="gmsg" role="alert"></div>' +
-      (canReset ? '<button class="link" type="button" id="gforgot">Forgot password?</button>' : '') + '</form>';
+      (canReset ? '<button class="link" type="button" id="gforgot">Forgot password?</button>' : '') +
+      (HUB ? '<p style="margin:12px 0 0;text-align:center"><a href="/" style="color:#f0c9a5">Sign in to Hidelogic instead</a></p>' : '') + '</form>';
     var pw = box.querySelector("#gpw"), btn = box.querySelector("#gbtn"), msg = box.querySelector("#gmsg");
     box.querySelector("#gshow").onchange = function (e) { pw.type = e.target.checked ? "text" : "password"; };
     if (canReset) box.querySelector("#gforgot").onclick = function () { forgotForm(box); };
@@ -165,7 +207,7 @@
       derive(pw.value).then(function (bits) {
         return sha(bits).then(function (h) {
           if (h === want) {
-            write(FAILS, null);
+            write(FAILS, null); ssSet(NOHUB, null);
             write(KEY, { k: b64(bits), h: want, exp: Date.now() + DAYS * 864e5, at: Date.now() });
             msg.textContent = "Opening…"; location.reload(); return;
           }
