@@ -1390,6 +1390,10 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     },
   };
   const enSig = (e) => { const s = JSON.stringify([e.type, e.lot_no, e.data, e.changes, e.to_stage, e.entry_date, e.pcs, e.sqft, e.doc_no, e.note, e.status, e.process, e.after, e.base_version, e.load_cur, e.base_lot, e.lines, e.by_sec]); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
+  // (12-Dec-2026) an entry closed into the base before v273 was signed as it was stored; since then an entry with no data part gets an empty
+  // one as it arrives (recShape), so the same entry signs differently. Both count as unchanged, or every such entry reads as changed
+  // ("could not be recorded") and the daily tidy-up stops.
+  const enSigOk = (e, sig) => enSig(e) === sig || (e.data && typeof e.data === "object" && !Array.isArray(e.data) && !Object.keys(e.data).length && enSig(Object.assign({}, e, { data: undefined })) === sig);
   // an entry on a purchase or lot made on the phone names it by the number the phone showed; follow the number it got
   function enRemap(e) {
     const keyOf = (id) => (enOne("SELECT key FROM app_keys WHERE entry_id=?", [id]) || {}).key;
@@ -1407,7 +1411,7 @@ button.bar.barlink:hover .lb { color: var(--accent); text-decoration: underline;
     ensure();
     // entries already closed into the base (compacted) are not written again; one changed or cancelled since can't be undone
     const folded = new Map(rows("SELECT id, sig FROM app_folded").map((r) => [r.id, r.sig])); enFolded = new Set(folded.keys());
-    entries.filter((e) => folded.has(e.id)).forEach((e) => { const gone = e.status === "cancelled", ch = !gone && enSig(e) !== folded.get(e.id);
+    entries.filter((e) => folded.has(e.id)).forEach((e) => { const gone = e.status === "cancelled", ch = !gone && !enSigOk(e, folded.get(e.id));
       if (gone || ch) engineErr[e.id] = "already closed into the records on OneDrive, so it can't be " + (gone ? "cancelled" : "changed") + " any more. Enter a correction instead."; else delete engineErr[e.id]; });
     const ev = entries.filter((e) => ENGINE[e.type] && !folded.has(e.id) && (e.status === "pending" || e.status === "applied")).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
     // pending and applied are both replayed the same way, so a status change between them doesn't force a whole rebuild (6-Dec-2026)
