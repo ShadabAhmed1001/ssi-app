@@ -278,15 +278,15 @@
       try { await lightCheck(tok); } catch (e) { /* not there yet */ }
       if (recIsOn()) { let tj = null; try { tj = await g("GET", itemUrl(app + "/tally-data.json"), null, "", tok); } catch (e) { tj = null; }
         if (tj && tj.eTag !== meta.tjTag) { setStatus("Reading Tally stock and prices…", "");
-          const o = JSON.parse((await (await download(tj, tok)).text()).replace(/^﻿/, ""));
+          const o = JSON.parse((await (await download(tj, tok)).text()).replace(/^\uFEFF/, ""));
           const summary = await H.tallyJson(o); await setMeta("tjTag", tj.eTag); await setMeta("tjObj", o); await setMeta("dataAt", new Date().toISOString()); await setMeta("dataSummary", summary); } }
       try { const xs = await g("GET", itemUrl(c.entriesFolder + "/excel-status.json"), null, "", tok);
         if (xs && xs.eTag !== meta.xsTag) { await setMeta("excelStatus", await (await download(xs, tok)).json()); await setMeta("xsTag", xs.eTag); } } catch (e) { /* not set up */ }
       try { const hs = await g("GET", itemUrl(c.entriesFolder + "/app/helper-out/helper-status.json"), null, "", tok);
-        if (hs && hs.eTag !== meta.hsTag) { const o = JSON.parse((await (await download(hs, tok)).text()).replace(/^﻿/, "")); await setMeta("helperSt", { mode: o.mode || "", at: o.at || "", tally: !!o.tally, open: !!o.company_open, warning: o.warning || "" }); await setMeta("hsTag", hs.eTag); } } catch (e) { /* no helper */ }
+        if (hs && hs.eTag !== meta.hsTag) { const o = JSON.parse((await (await download(hs, tok)).text()).replace(/^\uFEFF/, "")); await setMeta("helperSt", { mode: o.mode || "", at: o.at || "", tally: !!o.tally, open: !!o.company_open, warning: o.warning || "" }); await setMeta("hsTag", hs.eTag); } } catch (e) { /* no helper */ }
     }
     try { const pw = await g("GET", itemUrl(app + "/app-password.json"), null, "", tok);
-      if (pw && pw.eTag !== meta.pwTag && window.__ssiLockAdopt) { const o = JSON.parse((await (await download(pw, tok)).text()).replace(/^﻿/, "")); window.__ssiLockAdopt(o.lockHash, o.setAt); await setMeta("pwTag", pw.eTag); } } catch (e) { /* next sync */ }
+      if (pw && pw.eTag !== meta.pwTag && window.__ssiLockAdopt) { const o = JSON.parse((await (await download(pw, tok)).text()).replace(/^\uFEFF/, "")); window.__ssiLockAdopt(o.lockHash, o.setAt); await setMeta("pwTag", pw.eTag); } } catch (e) { /* next sync */ }
     try { const D = window.__ssiDiag; if (D && D.at() > (meta.diagSent || 0)) { const t = D.text(); if (t) { await upload(app + "/diag-" + String(me.id || "phone").replace(/[^A-Za-z0-9_-]/g, "") + ".txt", t, tok, "text/plain"); await setMeta("diagSent", D.at()); } } } catch (e) { /* next sync */ }
   }
   async function smSync(why) {
