@@ -49,7 +49,7 @@
   async function hubMe() {
     const r = await fetch(hubApi("me"), { credentials: "same-origin", cache: "no-store" }); const j = await r.json().catch(() => ({}));
     hubUser = j && j.user && j.user.status === "active" ? j : null;
-    if (r.ok) tkFrom(j);
+    if (r.ok) { tkFrom(j); smFrom(j); }
     return j;
   }
   // ---------- each person's ticks (v272, 12-Dec-2026) ----------
@@ -126,6 +126,9 @@
     if (!HUB) return;
     if (!hubUser) await hubMe(); if (!hubUser) { hubErr = "not signed in to Hidelogic"; return; }
     if (!hubUser.user.owner) { hubErr = ""; return; }   // only the owner's phone copies, for now
+    // (12-Dec-2026) the records on this phone belong to one company: signed in to another one, nothing is copied there
+    const fac = hubUser.factory && hubUser.factory.slug; if (meta.hubFactory && fac && meta.hubFactory !== fac) { hubErr = "this phone holds " + meta.hubFactory + "'s records; nothing copied to " + fac; return; }
+    if (fac && !meta.hubFactory) await setMeta("hubFactory", fac);
     const sent = Object.assign({}, meta.hubSent || {}), todo = [], gone = [];
     for (const cn of SYNCED) for (const [id, v] of Object.entries(col(cn))) { const k = cn + "/" + id, h = fnv(JSON.stringify(v)); if (sent[k] !== h) todo.push({ col: cn, id, data: v, k, h }); }
     for (const k of Object.keys(sent)) { const [cn, id] = [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)]; if (!(id in col(cn))) gone.push({ col: cn, id, deleted: true, k }); }
@@ -148,6 +151,170 @@
       await hubPost("base_put", H.baseBytes(), true); await setMeta("hubBase", meta.baseName);
     }
     await setMeta("hubAt", new Date().toISOString()); await setMeta("hubN", Object.keys(sent).length); hubErr = warn;
+  }
+  // ---------- records kept on the Hidelogic server (12-Dec-2026) ----------
+  // Only when this app is opened from the Hidelogic server (HUB) and the owner has switched on "Keep the production app's records on this
+  // server" (Hidelogic setting records_on_server; off until then). Then every change is sent straight to the server and other people's
+  // changes come from it; OneDrive no longer holds the records (a phone still signed in to OneDrive keeps reading Tally's files from it).
+  // Without internet everything is saved on this phone as before and sent when the internet is back: each record has its own id made on
+  // the phone, so a resend never makes a duplicate. The server keeps every version, so the owner can bring back a changed or deleted record.
+  // Off, or on GitHub Pages: nothing below runs and the app works with OneDrive exactly as before.
+  const SM_LS = "hl-records";
+  let smOn = false, smWho = null, smAsked = 0;   // smWho: the Hidelogic person this phone last knew {id, name, factory}
+  try { if (HUB) { const c = JSON.parse(localStorage.getItem(SM_LS) || "null"); smOn = !!(c && c.on); smWho = c && c.who ? c.who : null; } } catch (e) { smOn = false; }
+  function smFrom(j) {
+    // only an answer that names the person and their settings changes anything; signed out or offline: this phone keeps what it last knew
+    if (!(j && j.user && j.user.status === "active" && j.settings && j.factory)) return;
+    const was = smOn; smOn = j.settings.records_on_server === true;
+    smWho = { id: j.user.id, name: j.user.name || j.user.email || "", factory: j.factory.slug };
+    try { localStorage.setItem(SM_LS, JSON.stringify({ on: smOn, who: smWho, at: new Date().toISOString() })); } catch (e) { /* private mode */ }
+    smIdentity();
+    if (was !== smOn) setTimeout(() => kick(300), 0);
+  }
+  // with the records on the server, entries are signed with the Hidelogic person (hl_<id>), whatever OneDrive account the phone has
+  function smIdentity() { if (smOn && smWho) { me.id = "hl_" + smWho.id; me.name = smWho.name || me.name; } }
+  const hubGet = async (a) => { const r = await fetch(hubApi(a), { credentials: "same-origin", cache: "no-store" }); const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error((j && j.error) || "Hidelogic said " + r.status); e.status = r.status; throw e; } return j; };
+  const splitK = (k) => [k.slice(0, k.indexOf("/")), k.slice(k.indexOf("/") + 1)];
+  // 1. this phone's changes go to the server; each one gets its own answer
+  async function smPush() {
+    const revs = Object.assign({}, meta.hubRevs || {}), refused = [], quiet = Object.assign({}, meta.hubQuiet || {});
+    for (let pass = 0; pass < 3; pass++) {
+      const keys = Object.keys(dirty()); if (!keys.length) break;
+      let again = false;
+      for (let i = 0; i < keys.length; i += 200) {
+        const part = keys.slice(i, i + 200), sentAs = {};
+        const docs = part.map((k) => { const [cn, id] = splitK(k), v = col(cn)[id], d = { col: cn, id }; sentAs[k] = JSON.stringify(v);
+          if (v === undefined) d.deleted = true; else d.data = v; if (Number.isInteger(revs[k])) d.base = revs[k]; return d; });
+        const r = await hubPost("push", { docs }), res = r.results || [], done = [];
+        for (let j = 0; j < part.length; j++) {
+          const k = part[j], x = res[j] || {}, [cn, id] = splitK(k), cur = col(cn)[id];
+          if (x.ok) { revs[k] = x.rev; if (JSON.stringify(cur) === sentAs[k]) done.push(k); }   // changed again while it was being sent: it stays waiting
+          else if (x.conflict && x.join && x.data && cur) {   // shared invoice settings: joined here, sent again at once
+            const v = joinShared(x.data, cur); col(cn)[id] = v; await put(ST, cn + "\u0001" + id, v); revs[k] = x.rev; again = true; fire(cn);
+          } else if (x.conflict) {   // another phone's newer copy (or its delete) wins; this phone's copy is kept on the server and here
+            revs[k] = x.rev; if (cur !== undefined) lostCopy(cn, id, cur, x.data || null);
+            if (JSON.stringify(cur) === sentAs[k]) { await write(cn, id, x.data === null ? undefined : x.data, true); done.push(k); }
+          } else if (x.error) { refused.push({ k, col: cn, id, why: x.error, quiet: !!quiet[k] }); done.push(k); }
+          delete quiet[k];
+        }
+        if (done.length) { const d = Object.assign({}, dirty()); done.forEach((k) => delete d[k]); await setMeta("dirty", d); }
+        await setMeta("hubRevs", revs); await setMeta("hubQuiet", quiet);
+      }
+      if (!again) break;
+    }
+    // a change the server would not take (this person may not make it): the phone goes back to the server's copy, and says so
+    if (refused.length) {
+      const g = await hubPost("get", { docs: refused.map((x) => ({ col: x.col, id: x.id })) });
+      for (const d of g.docs || []) { const k = d.col + "/" + d.id; if (dirty()[k]) continue; revs[k] = d.rev; await write(d.col, d.id, d.data === null ? undefined : d.data, true); }
+      await setMeta("hubRevs", revs);
+      // the first time on the server, the phone offers what the server didn't send it: a record this person may not see or change is
+      // simply left out (it is on the server already, or not theirs to add); only their own new changes are told as "not allowed"
+      const told = refused.filter((x) => !x.quiet);
+      if (told.length) await setMeta("hubRefused", (meta.hubRefused || []).concat(told.map((x) => ({ k: x.k, why: x.why, at: new Date().toISOString() }))).slice(-20));
+      told.forEach((x) => note("sync: the server did not take " + x.k, x.why));
+    }
+  }
+  // 2. other people's changes since this phone last asked (all of them the first time, or when the owner changed this person's ticks)
+  async function smPull() {
+    const revs = Object.assign({}, meta.hubRevs || {}), first = !meta.hubPulled;
+    let since = first ? 0 : (meta.hubRev || 0), full = since === 0, seen = new Set(), j = null, reset = false, up = [];
+    for (let n = 0; n < 500; n++) {
+      j = await hubGet("pull&since=" + since + "&ak=" + encodeURIComponent(meta.hubAk || ""));
+      if (j.reset) { full = true; reset = true; seen = new Set(); }
+      for (const d of j.docs || []) {
+        const k = d.col + "/" + d.id; if (!SYNCED.includes(d.col)) continue; seen.add(k);
+        if (dirty()[k]) continue;   // this phone's own change waits to go up; it keeps the version it was made on
+        revs[k] = d.rev; const cur = col(d.col)[d.id];
+        // the first time: a record this phone changed later than the server's copy (made before the switch) is sent up, not replaced
+        if (first && cur && d.data && String(cur._at || "") > String(d.data._at || "") && JSON.stringify(cur) !== JSON.stringify(d.data)) { up.push(k); continue; }
+        if (d.data === null) { if (cur !== undefined) await write(d.col, d.id, undefined, true); }
+        else if (JSON.stringify(cur) !== JSON.stringify(d.data)) await write(d.col, d.id, d.data, true);
+      }
+      since = j.rev; if (!j.more) break;
+    }
+    if (full) {
+      const missing = []; for (const cn of SYNCED) for (const id of Object.keys(col(cn))) { const k = cn + "/" + id; if (!seen.has(k) && !dirty()[k]) missing.push(k); }
+      // the first time: records made on this phone before the switch that the server never had go up. After the owner changed what this
+      // person may see: records they may no longer see leave the phone (the server still has them).
+      if (first) up.push(...missing);
+      else if (reset) for (const k of missing) { const [cn, id] = splitK(k); delete revs[k]; await write(cn, id, undefined, true); }
+    }
+    if (up.length) { const d = Object.assign({}, dirty()), qu = Object.assign({}, meta.hubQuiet || {}); up.forEach((k) => { d[k] = 1; qu[k] = 1; }); await setMeta("dirty", d); await setMeta("hubQuiet", qu); }
+    await setMeta("hubRevs", revs); await setMeta("hubRev", since); await setMeta("hubAk", j ? j.ak : ""); await setMeta("hubPulled", true);
+    if (j && j.base !== undefined) await setMeta("hubBaseInfo", j.base);
+    return up.length;
+  }
+  // 3. the records base (app mode): the server's current one; the owner's phone makes the daily tidy-up and sends it
+  async function smBase(H) {
+    const b = meta.hubBaseInfo;
+    if (b && b.name && (b.name !== meta.baseName || (H.baseBad && H.baseBad()))) {
+      setStatus("Getting the records from Hidelogic…", "");
+      const r = await fetch(hubApi("base_get"), { credentials: "same-origin", cache: "no-store" }); if (!r.ok) throw new Error("Hidelogic could not send the records file (" + r.status + ")");
+      const by = new Uint8Array(await r.arrayBuffer()); if (H.bytesBad && H.bytesBad(by)) throw new Error("The records file on Hidelogic is empty or damaged");
+      recLocal(true); await H.useBase(by); await tallyBack(H); await setMeta("baseName", b.name); await setMeta("hubBase", b.name); await setMeta("dataTag", undefined);
+    } else if (!b && hubUser && hubUser.user.owner && recIsOn() && meta.baseName && H.baseBytes && H.baseBytes()) {
+      // no records file on the server yet: the owner's phone sends the one it has (as the copying in the trial did)
+      const r = await hubPost("base_put", H.baseBytes(), true); await setMeta("baseName", r.name); await setMeta("hubBase", r.name);
+      await setMeta("hubBaseInfo", { name: r.name, sha256: r.sha256, at: "" });
+    }
+    // once a day: entries older than 3 days are closed into a new base so phones replay less (at least 50); only the owner's phone
+    const at = b && b.at ? Date.parse(String(b.at).replace(" ", "T") + "+05:30") : NaN;
+    if (b && hubUser && hubUser.user.owner && H.compact && recIsOn() && !(H.baseBad && H.baseBad()) && !isNaN(at) && Date.now() - at > 864e5 && Date.now() - Number(meta.smTidyTry || 0) > 36e5) {
+      await setMeta("smTidyTry", Date.now());
+      const t = H.compact(new Date(Date.now() - 3 * 864e5).toISOString(), 50);
+      if (t) {
+        try { const r = await hubPost("base_put&parent=" + encodeURIComponent(b.name), t.bytes, true);
+          await setMeta("baseName", r.name); await setMeta("hubBase", r.name); await setMeta("hubBaseInfo", { name: r.name, sha256: r.sha256, at: "" }); await H.useBase(t.bytes); await tallyBack(H);
+        } catch (e) { if (!/newer records file/.test(e.message || "")) throw e; }   // another phone sent a newer one first: that one comes next time
+      }
+    }
+  }
+  // 4. with OneDrive still signed in: Tally's files, Excel's and the helper's status, the app password and the problem log, as before
+  async function smOneDrive(H) {
+    const tok = await token(); if (!tok) return;
+    const c = cfg(), app = c.entriesFolder + "/app";
+    if (H && H.ready()) {
+      try { await tallyFill(H); } catch (e) { /* next sync */ }
+      try { await lightCheck(tok); } catch (e) { /* not there yet */ }
+      if (recIsOn()) { let tj = null; try { tj = await g("GET", itemUrl(app + "/tally-data.json"), null, "", tok); } catch (e) { tj = null; }
+        if (tj && tj.eTag !== meta.tjTag) { setStatus("Reading Tally stock and prices…", "");
+          const o = JSON.parse((await (await download(tj, tok)).text()).replace(/^﻿/, ""));
+          const summary = await H.tallyJson(o); await setMeta("tjTag", tj.eTag); await setMeta("tjObj", o); await setMeta("dataAt", new Date().toISOString()); await setMeta("dataSummary", summary); } }
+      try { const xs = await g("GET", itemUrl(c.entriesFolder + "/excel-status.json"), null, "", tok);
+        if (xs && xs.eTag !== meta.xsTag) { await setMeta("excelStatus", await (await download(xs, tok)).json()); await setMeta("xsTag", xs.eTag); } } catch (e) { /* not set up */ }
+      try { const hs = await g("GET", itemUrl(c.entriesFolder + "/app/helper-out/helper-status.json"), null, "", tok);
+        if (hs && hs.eTag !== meta.hsTag) { const o = JSON.parse((await (await download(hs, tok)).text()).replace(/^﻿/, "")); await setMeta("helperSt", { mode: o.mode || "", at: o.at || "", tally: !!o.tally, open: !!o.company_open, warning: o.warning || "" }); await setMeta("hsTag", hs.eTag); } } catch (e) { /* no helper */ }
+    }
+    try { const pw = await g("GET", itemUrl(app + "/app-password.json"), null, "", tok);
+      if (pw && pw.eTag !== meta.pwTag && window.__ssiLockAdopt) { const o = JSON.parse((await (await download(pw, tok)).text()).replace(/^﻿/, "")); window.__ssiLockAdopt(o.lockHash, o.setAt); await setMeta("pwTag", pw.eTag); } } catch (e) { /* next sync */ }
+    try { const D = window.__ssiDiag; if (D && D.at() > (meta.diagSent || 0)) { const t = D.text(); if (t) { await upload(app + "/diag-" + String(me.id || "phone").replace(/[^A-Za-z0-9_-]/g, "") + ".txt", t, tok, "text/plain"); await setMeta("diagSent", D.at()); } } } catch (e) { /* next sync */ }
+  }
+  async function smSync(why) {
+    if (syncing) { again = true; return; }
+    if (!navigator.onLine) { setStatus("Offline · " + waitingText() + "saved on this phone", "warn"); return; }
+    syncing = true; again = false; setStatus("Syncing…", "");
+    try {
+      try { await hubMe(); } catch (e) { throw new Error("Hidelogic not reachable"); }
+      if (!smOn) { syncing = false; return sync(why); }   // the owner switched it off: OneDrive again
+      if (!hubUser) { syncing = false; setStatus("Sign in to Hidelogic to send your changes · " + waitingText() + "saved on this phone", "warn", "hub"); return; }
+      const fac = hubUser.factory && hubUser.factory.slug;
+      if (meta.hubFactory && fac && meta.hubFactory !== fac) throw new Error("this phone holds the records of another company (" + meta.hubFactory + "). Nothing was sent to " + fac + ". Ask for help before using it.");
+      if (fac && !meta.hubFactory) await setMeta("hubFactory", fac);
+      await smPush();
+      if (await smPull()) await smPush();   // first time on the server: what this phone had that the server didn't goes up now
+      if (me.id !== "local" && (col("people")[me.id] || {}).name !== me.name) { await write("people", me.id, { name: me.name, _at: new Date().toISOString() }); await smPush(); }
+      const H = window.__ssiHooks;
+      if (H && H.ready() && H.useBase) await smBase(H);
+      if (configured() && account && !needLogin) { try { await smOneDrive(H); } catch (e) { note("sync: OneDrive files", String(e && e.message || e)); } }
+      await setMeta("syncAt", new Date().toISOString()); lastErr = ""; hubErr = "";
+      const bad = (meta.hubRefused || []).filter((x) => Date.now() - Date.parse(x.at) < 864e5).length;
+      setStatus("Synced " + hhmm(meta.syncAt) + " · " + waitingText() + "records on Hidelogic" + (recIsOn() ? " · Tally stock " + (meta.dataAt ? hhmm(meta.dataAt) : "not read yet") : "") + (bad ? " · " + bad + " change" + (bad > 1 ? "s" : "") + " not allowed (see Settings)" : ""), bad ? "warn" : "ok");
+    } catch (e) {
+      lastErr = e && e.message ? e.message : String(e); hubErr = lastErr;
+      setStatus("Sync problem: " + lastErr + " · entries are safe on this phone", "bad", "retry");
+    }
+    syncing = false;
+    if (again) kick(500);
   }
   // shared invoice settings from two phones: every party and item either phone knows, the newer value for each, the higher last number
   function joinShared(a, b) {
@@ -528,6 +695,9 @@
     } else if (meta.lastCsv && fresh) { await g("DELETE", itemUrl(name), null, "", tok); await setMeta("lastCsv", undefined); }
   }
   async function sync(why) {
+    if (HUB && smOn) return smSync(why);   // records kept on the Hidelogic server (off unless the owner switched it on there)
+    // a phone still using OneDrive asks Hidelogic now and then whether the owner has switched the records over
+    if (HUB && !syncing && Date.now() - smAsked > 6e4) { smAsked = Date.now(); try { await hubMe(); } catch (e) { /* offline: next time */ } if (smOn) return smSync(why); }
     if (syncing) { again = true; return; }
     if (!configured()) { setStatus("Saved on this phone · send entries with Send to Excel · get Excel data with Update from Excel", ""); return; }
     if (!account || needLogin) { setStatus(needLogin ? "Sign in again to sync with OneDrive" : "Sign in to sync with OneDrive", "warn", "signin"); return; }
@@ -708,10 +878,11 @@
     { const l = bar.querySelector(".odl"); if (l) l.textContent = lastLine(); }
     const b = bar.querySelector(".oda");
     b.hidden = (syncing && !action) || (!configured() && !action);
-    b.textContent = action === "signin" ? "Sign in" : action === "retry" ? "Try again" : configured() ? (account ? "Sync now" : "Sign in") : "Set up";
-    b.dataset.act = action || (configured() ? (account ? "sync" : "signin") : "settings");
+    b.textContent = action === "signin" || action === "hub" ? "Sign in" : action === "retry" ? "Try again" : HUB && smOn ? "Sync now" : configured() ? (account ? "Sync now" : "Sign in") : "Set up";
+    b.dataset.act = action || (HUB && smOn ? "sync" : configured() ? (account ? "sync" : "signin") : "settings");
+    if (HUB && smOn) b.hidden = syncing && !action;
     // OneDrive lives in Menu > Settings > OneDrive (21-Nov-2026); the line under the top bar shows only when the user has to sign in or set up
-    bar.hidden = !(b.dataset.act === "signin" || b.dataset.act === "settings");
+    bar.hidden = !(b.dataset.act === "signin" || b.dataset.act === "settings" || b.dataset.act === "hub");
   }
   function ui() {
     const css = document.createElement("style");
@@ -727,7 +898,7 @@
     bar.innerHTML = `<span><span class="odt">Starting…</span><span class="odl"></span></span><span class="odb"><button class="oda" type="button"></button><button class="ods" type="button" aria-label="OneDrive settings">⚙</button></span>`;
     const head = document.querySelector("header") || document.body.firstElementChild;
     head ? head.appendChild(bar) : document.body.prepend(bar);
-    bar.querySelector(".oda").onclick = (e) => { const a = e.target.dataset.act; if (a === "signin") signIn(); else if (a === "settings") settings(); else sync("button"); };
+    bar.querySelector(".oda").onclick = (e) => { const a = e.target.dataset.act; if (a === "hub") location.assign("/"); else if (a === "signin") signIn(); else if (a === "settings") settings(); else sync("button"); };
     bar.querySelector(".ods").onclick = settings;
   }
   // settings(only): the whole form, or one part of it ("account", "files", "docs", "tally") when opened from the app's Settings pages (1-Dec-2026)
@@ -738,7 +909,8 @@
     w.innerHTML = `<form><span style="font-size:12px;color:var(--muted,#567)">${window.__ssiVersion ? window.__ssiVersion().replace(/</g, "&lt;") : ""}</span><strong>${({ files: "Excel files and phone entries", docs: "PDF folders", tally: "Tally files folder", account: "OneDrive sign-in" })[only] || "OneDrive"}</strong>
       ${G("account", `<div class="odst odbar ${lastSt.tone}" style="margin:0;padding:0;border:0"><span><span class="odt">${String(lastSt.text).replace(/</g, "&lt;")}</span><span class="odl">${lastLine().replace(/</g, "&lt;")}</span></span>${configured() ? `<button type="button" data-x="act">${act === "signin" ? "Sign in" : account ? "Sync now" : "Sign in"}</button>` : ""}</div>`)}
       ${G("account", account ? `<span>Signed in as ${(me.name || "").replace(/</g, "&lt;")}</span>` : "")}
-      ${G("account", HUB ? `<span style="font-size:13px">Hidelogic: ${hubUser ? "signed in as " + String(hubUser.user.name || hubUser.user.email).replace(/</g, "&lt;") + (hubUser.user.owner ? " · " + (meta.hubAt ? (meta.hubN || 0) + " records copied " + hhmm(meta.hubAt) : "not copied yet") : " (only the owner's phone copies for now)") : `<a href="/">sign in to Hidelogic</a>`}${hubErr ? ` · <span style="color:#b45309">${String(hubErr).replace(/</g, "&lt;")}</span>` : ""}</span>` : "")}
+      ${G("account", HUB && !smOn ? `<span style="font-size:13px">Hidelogic: ${hubUser ? "signed in as " + String(hubUser.user.name || hubUser.user.email).replace(/</g, "&lt;") + (hubUser.user.owner ? " · " + (meta.hubAt ? (meta.hubN || 0) + " records copied " + hhmm(meta.hubAt) : "not copied yet") : " (only the owner's phone copies for now)") : `<a href="/">sign in to Hidelogic</a>`}${hubErr ? ` · <span style="color:#b45309">${String(hubErr).replace(/</g, "&lt;")}</span>` : ""}</span>` : "")}
+      ${G("account", HUB && smOn ? `<span style="font-size:13px">Records are kept on Hidelogic${hubUser ? " · signed in as " + String(hubUser.user.name || hubUser.user.email).replace(/</g, "&lt;") : ` · <a href="/">sign in to Hidelogic</a>`}${Object.keys(dirty()).length ? " · " + Object.keys(dirty()).length + " change(s) waiting to be sent" : " · nothing waiting"}${(meta.hubRefused || []).length ? "<br>Not allowed by the owner's choices (the phone went back to the server's copy):<br>" + meta.hubRefused.slice(-5).reverse().map((x) => "· " + hhmm(x.at) + " " + String(x.why).replace(/&/g, "&amp;").replace(/</g, "&lt;")).join("<br>") : ""}${hubErr ? `<br><span style="color:#b45309">${String(hubErr).replace(/</g, "&lt;")}</span>` : ""}</span>` : "")}
       ${G("account", f("userName", "Your name (shown on entries)"))}
       ${G("files", f("dataFolder", "Folder with the Excel workbook and database", "SSI/PRODUCTION/Leather/PROCESSES/2025-26") + f("xlsm", "Workbook file name") + f("db", "Database file name"))}
       ${G("files", f("entriesFolder", "Phone entries folder (the app puts entries here; Excel imports them on its own)", "SSI/PRODUCTION/Phone entries"))}
@@ -819,11 +991,12 @@
 
   // ---------- start ----------
   updates();
-  window.__ssiSync = { sync: () => sync("manual"), state: () => ({ meta, dirty: dirty(), account: !!account, me, hub: HUB ? { user: hubUser, err: hubErr } : null }), hubMirror: () => hubMirror(window.__ssiHooks) };
+  window.__ssiSync = { sync: () => sync("manual"), state: () => ({ meta, dirty: dirty(), account: !!account, me, hub: HUB ? { user: hubUser, err: hubErr, onServer: smOn } : null }), hubMirror: () => hubMirror(window.__ssiHooks) };
   document.addEventListener("DOMContentLoaded", async () => {
     ui();
     await ready;
     try { await initAuth(); } catch (e) { setStatus("Sign-in could not start: " + (e.message || e), "bad"); }
+    smIdentity();   // records on Hidelogic: entries are signed with the Hidelogic person, also when the phone opens without internet
     if (HUB) { try { await hubMe(); } catch (e) { hubErr = "Hidelogic not reachable"; } }
     const waitApp = () => new Promise((ok) => { const t0 = Date.now(), tick = () => (window.__ssiHooks && window.__ssiHooks.ready()) || Date.now() - t0 > 15000 ? ok() : setTimeout(tick, 200); tick(); });
     await waitApp();
