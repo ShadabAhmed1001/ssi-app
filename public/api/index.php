@@ -74,7 +74,7 @@ case 'dev_signin':   // tests only: stands in for Google/Microsoft until piece 2
     out(signin_email(email_in($b, 'email'), str_in($b, 'name', 120, false), 'dev', str_in($b, 'subject', 190, false) ?: 'dev-' . strtolower(str_in($b, 'email', 190)), slug_in($b, 'factory'), empty($b['unverified'])));
 
 case 'nonce':        // step 1 of signing in: a one-time number for the provider's token (kept in a cookie for 10 minutes)
-    body(); out(['nonce' => nonce_new(), 'microsoft' => cfg()['microsoft']['client_id'] ?? null, 'google' => cfg()['google']['client_id'] ?? null]);
+    body(); out(['nonce' => nonce_new(), 'microsoft' => cfg()['microsoft']['client_id'] ?? null, 'google' => g_client_id()]);
 
 case 'signin_ms':    // step 2: the Microsoft id_token from the sign-in page; the server checks it before anything else
     $b = body();

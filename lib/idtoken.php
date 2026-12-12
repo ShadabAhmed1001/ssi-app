@@ -72,8 +72,11 @@ function ms_identity(string $idToken): array {
 // Google: a Gmail or Google Workspace account (12-Dec-2026). Returns [email, name, subject, email_verified].
 // Google signs the token; it must be for our Client ID, from Google's own issuer, carry our nonce, and Google must say the email is confirmed
 // (email_verified). An email Google does not vouch for may only ask for access, never open an existing person (same as Microsoft).
+// The Google Client ID is public (it is in every sign-in link), so the Hidelogic one is kept here; a server's config may set its own.
+const HL_GOOGLE_CLIENT_ID = '';
+function g_client_id(): ?string { $id = cfg()['google']['client_id'] ?? HL_GOOGLE_CLIENT_ID; return $id === '' ? null : $id; }
 function g_identity(string $idToken): array {
-    $g = cfg()['google'] ?? []; if (empty($g['client_id'])) fail('Google sign-in is not set up', 503);
+    $g = cfg()['google'] ?? []; $g['client_id'] = g_client_id(); if (!$g['client_id']) fail('Google sign-in is not set up', 503);
     $c = jwt_claims($idToken, $g['jwks'] ?? 'https://www.googleapis.com/oauth2/v3/certs');
     $aud = $c['aud'] ?? ''; if (!(is_string($aud) ? $aud === $g['client_id'] : (is_array($aud) && in_array($g['client_id'], $aud, true)))) fail('Bad sign-in token', 401);
     if (isset($c['azp']) && $c['azp'] !== $g['client_id']) fail('Bad sign-in token', 401);
