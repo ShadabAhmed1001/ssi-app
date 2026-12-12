@@ -323,6 +323,18 @@ case 'backup_disconnect':   // the server forgets the drive sign-in; the backups
     $me = need_owner(); body(); q('DELETE FROM backup_targets WHERE factory_id=?', [$me['factory_id']]); audit($me['factory_id'], $me['id'], 'backup_disconnect');
     out(bk_status($me['factory_id']));
 
+case 'backup_keys':   // (12-Dec-2026, seller) the Google and Microsoft app keys for backups, saved on the server; the secret is never sent back
+    $me = need_super();
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $b = body(); $n = str_in($b, 'provider', 10); if (!in_array($n, ['google', 'microsoft'], true)) fail('provider: google or microsoft');
+        $id = trim(str_in($b, 'client_id', 200, false)); $sec = trim(str_in($b, 'client_secret', 300, false));
+        if ($id !== '' && !preg_match('/^[A-Za-z0-9._-]{3,200}$/', $id)) fail('That client ID does not look right');
+        if ($id !== '') bk_db_set($n . '_client_id', $id);
+        if ($sec !== '') bk_db_set($n . '_client_secret', $sec);
+        audit(0, $me['id'], 'backup_keys', $n . ($id !== '' ? ' id' : '') . ($sec !== '' ? ' secret' : ''));
+    }
+    out(bk_keys_status());
+
 // ---------------------------------------------------------------- seller tools (platform admin)
 case 'factories':
     need_super();

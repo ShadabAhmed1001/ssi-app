@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require __DIR__ . '/../lib/core.php';
 require __DIR__ . '/../lib/perms.php';
 require __DIR__ . '/../lib/settings.php';
+require __DIR__ . '/../lib/idtoken.php';
 require __DIR__ . '/../lib/sync.php';
 require __DIR__ . '/../lib/backup.php';
 date_default_timezone_set('Asia/Kolkata');

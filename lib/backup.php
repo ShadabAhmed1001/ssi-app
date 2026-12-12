@@ -6,7 +6,7 @@
 // the last few; Settings shows the last backup and warns when one failed. Every factory has its own connection (backup_targets.factory_id),
 // so one company's backup never goes to another company's drive. The sign-in that lets the server write is kept sealed (AES-256-GCM with a
 // key made from the server's secret), and never sent to any phone or page.
-// Needs in the config: 'secret', and 'backup' => ['google' => ['client_id','client_secret'], 'microsoft' => ['client_id','client_secret']]
+// Needs (in the config, or saved from the seller's Settings page; the secret is made by itself): 'secret', and 'backup' => ['google' => ['client_id','client_secret'], 'microsoft' => ['client_id','client_secret']]
 // (a web client in Google Cloud and an app in Microsoft Entra, each with the redirect address https://<server>/api/backup_return.php).
 // The nightly run: cron/backup.php (a cron job on the hosting) or the owner's "Back up now".
 declare(strict_types=1);
@@ -15,8 +15,36 @@ const BK_PROVIDERS = ['google' => 'Google Drive', 'onedrive' => 'OneDrive'];
 const BK_SCOPES = ['google' => 'openid email https://www.googleapis.com/auth/drive.file', 'onedrive' => 'openid email profile offline_access Files.ReadWrite.AppFolder'];
 const BK_FOLDER = 'Hidelogic backups';
 
-function bk_cfg(string $p): array { $b = cfg()['backup'] ?? []; return (array)($b[$p === 'onedrive' ? 'microsoft' : $p] ?? []); }
-function bk_ready(string $p): bool { $c = bk_cfg($p); return !empty($c['client_id']) && !empty($c['client_secret']) && (string)(cfg()['secret'] ?? '') !== ''; }
+// (12-Dec-2026) the keys can also be saved from the seller's Settings page (kept in the server's database, never sent to any page), so
+// nobody has to edit the config file; the config wins where it has them. Google can use the sign-in app's id; Microsoft the sign-in app's id.
+function bk_db(bool $again = false): array {
+    static $k = null; if ($k !== null && !$again) return $k; $k = [];
+    try { db()->exec('CREATE TABLE IF NOT EXISTS server_keys (k VARCHAR(40) NOT NULL PRIMARY KEY, v TEXT NOT NULL, at DATETIME NULL) DEFAULT CHARSET=utf8mb4');
+          foreach (rows('SELECT k, v FROM server_keys') as $r) $k[$r['k']] = (string)$r['v']; } catch (Throwable $e) { error_log('hidelogic: server_keys ' . $e->getMessage()); }
+    return $k;
+}
+function bk_db_set(string $k, string $v): void { bk_db(); q('INSERT INTO server_keys (k, v, at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE v=VALUES(v), at=VALUES(at)', [$k, $v, now()]); bk_db(true); }
+function bk_cfg(string $p): array {
+    $n = $p === 'onedrive' ? 'microsoft' : $p; $c = (array)((cfg()['backup'] ?? [])[$n] ?? []); $d = bk_db();
+    if (empty($c['client_id'])) $c['client_id'] = ($d[$n . '_client_id'] ?? '') ?: ($n === 'google' ? (string)g_client_id() : (string)(cfg()['microsoft']['client_id'] ?? ''));
+    if (empty($c['client_secret'])) $c['client_secret'] = $d[$n . '_client_secret'] ?? '';
+    return $c;
+}
+// the key that seals the drive sign-ins: the config's 'secret', else one the server makes for itself once (nobody ever sees it)
+function bk_secret(): string {
+    $s = (string)(cfg()['secret'] ?? ''); if ($s !== '') return $s;
+    $d = bk_db(); if (($d['backup_secret'] ?? '') !== '') return $d['backup_secret'];
+    q('INSERT IGNORE INTO server_keys (k, v, at) VALUES (?,?,?)', ['backup_secret', bin2hex(random_bytes(32)), now()]);
+    bk_db(true);
+    return (string)(row('SELECT v FROM server_keys WHERE k=?', ['backup_secret'])['v'] ?? '');
+}
+function bk_ready(string $p): bool { $c = bk_cfg($p); return !empty($c['client_id']) && !empty($c['client_secret']); }
+function bk_keys_status(): array {
+    $o = ['redirect' => bk_redirect()]; $d = bk_db();
+    foreach (['google' => 'google', 'microsoft' => 'onedrive'] as $n => $p) { $c = bk_cfg($p); $fromCfg = !empty(((cfg()['backup'] ?? [])[$n] ?? [])['client_secret']);
+        $o[$n] = ['client_id' => (string)$c['client_id'], 'secret_set' => !empty($c['client_secret']), 'in_config' => $fromCfg]; }
+    return $o;
+}
 // where each provider answers (the tests point all of them at a fake drive)
 function bk_url(string $p, string $what): string {
     $t = (string)((cfg()['backup'] ?? [])['test_base'] ?? '');
@@ -33,7 +61,7 @@ function bk_redirect(): string {
 }
 
 // ---------- sealing the drive sign-in
-function bk_key(): string { $s = (string)(cfg()['secret'] ?? ''); if ($s === '') throw new RuntimeException('no secret in the config'); return hash('sha256', 'hl-backup|' . $s, true); }
+function bk_key(): string { $s = bk_secret(); if ($s === '') throw new RuntimeException('no secret on the server'); return hash('sha256', 'hl-backup|' . $s, true); }
 function bk_seal(string $t): string { $iv = random_bytes(12); $tag = ''; $c = openssl_encrypt($t, 'aes-256-gcm', bk_key(), OPENSSL_RAW_DATA, $iv, $tag); return 'g1.' . base64_encode($iv . $tag . $c); }
 function bk_open(string $s): ?string {
     if (strncmp($s, 'g1.', 3) !== 0) return null; $b = base64_decode(substr($s, 3), true); if ($b === false || strlen($b) < 29) return null;

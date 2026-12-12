@@ -353,6 +353,7 @@ async function settingsPage() {
   if (location.hash.split('/')[2] === 'backup-ok') { history.replaceState(null, '', location.pathname + '#/settings'); toast('Drive connected. The first backup is being made.'); post('backup_now').then(() => settingsPage()).catch(() => {}); }
   view(h('h1', {}, 'Settings'), h('p', { class: 'muted' }, canEdit ? 'Change anything here; the app follows it.' : 'You can look at these. Only people allowed can change them.'),
     ME.user.owner ? await backupCard() : null,
+    ME.user.super ? await backupKeysCard() : null,
     Object.entries(groups).map(([g, list]) => h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, g), h('div', { class: 'grid2' }, list.map(([k, d]) => field(k, d))))),
     canEdit ? h('div', { class: 'save-bar' }, save) : null);
 }
@@ -378,6 +379,20 @@ async function backupCard() {
     h('p', {}, 'Last backup: ', h('strong', {}, s.last_ok ? when(s.last_ok) : 'not yet'), s.last_bytes ? h('span', { class: 'small muted' }, ' · ' + Math.max(1, Math.round(s.last_bytes / 1024)) + ' KB') : null),
     s.warn ? h('p', {}, h('span', { class: 'pill warn' }, 'Needs attention'), ' ', s.warn) : null,
     h('div', { class: 'row' }, now, choices, off)].filter(Boolean));
+  return card;
+}
+
+// (12-Dec-2026, seller only) the Google and Microsoft keys the backups need, pasted once; the secret is kept on the server and never shown again
+async function backupKeysCard() {
+  let s; try { s = await get('backup_keys'); } catch (e) { return null; }
+  const card = h('div', { class: 'card' }, h('h2', { style: 'margin-top:0' }, 'Backup keys (only you, the seller)'),
+    h('p', { class: 'small muted' }, 'Needed once for the whole server, so owners can connect their own drive. Address to give Google and Microsoft: ', h('strong', {}, s.redirect)));
+  for (const [n, name] of [['google', 'Google'], ['microsoft', 'Microsoft']]) {
+    const k = s[n] || {}, id = h('input', { value: k.client_id || '', placeholder: 'Client ID' }), sec = h('input', { type: 'password', autocomplete: 'off', placeholder: k.secret_set ? 'Saved. Paste a new one to change it' : 'Paste the client secret here' });
+    const save = h('button', {}, 'Save ' + name + ' key');
+    save.addEventListener('click', busy(save, async () => { await post('backup_keys', { provider: n, client_id: id.value.trim(), client_secret: sec.value.trim() }); sec.value = ''; toast(name + ' key saved'); settingsPage(); }));
+    card.append(h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', {}, name + ' client ID'), id), h('label', { class: 'f' }, h('span', {}, name + ' client secret ', k.secret_set ? h('span', { class: 'pill ok' }, 'saved') : h('span', { class: 'pill warn' }, 'not yet')), sec)), h('div', { class: 'row' }, save));
+  }
   return card;
 }
 
