@@ -56,6 +56,7 @@ ok('pull since: only newer', pull(o, rev0)[0] == [])
 # who may send what
 res = lambda s, docs: push(s, docs).json()['results']
 ok('supervisor adds a stage move', res(sup, [{'col': 'entries', 'id': 's1', 'data': {'type': 'stage', 'lot_no': 'L900', 'to_stage': 'Dyeing'}}])[0].get('ok'))
+ok('supervisor answers a late stage move (v274 late_move: Lots)', res(sup, [{'col': 'entries', 'id': 'lm1', 'data': {'type': 'late_move', 'lot_no': 'L900', 'data': {'lot': 'L900', 'to': 'Dyeing', 'on': '2026-12-01', 'choice': 'keep'}}}])[0].get('ok'))
 ok('supervisor may not add an order', 'error' in res(sup, [{'col': 'entries', 'id': 's2', 'data': {'type': 'order', 'po_no': 'X'}}])[0])
 ok('supervisor may not add a skin purchase', 'error' in res(sup, [{'col': 'entries', 'id': 's3', 'data': {'type': 'purchase'}}])[0])
 ok('supervisor may not change the owner\'s entry', 'error' in res(sup, [{'col': 'entries', 'id': 'e1', 'data': dict(e1, to_stage='Finish')}])[0])

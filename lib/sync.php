@@ -10,7 +10,7 @@ const SYNC_COLS = ['entries', 'invoices', 'invset', 'quotes', 'payments', 'audit
 const ENTRY_SECTION = [
     'stage' => 'lots', 'stage_add' => 'lots', 'new_lot' => 'lots', 'lot_move' => 'lots', 'page_new' => 'lots', 'route_set' => 'lots',
     'archive' => 'lots', 'lot_delete' => 'lots', 'part_ahead' => 'lots', 'lot_balance' => 'lots', 'lot_return' => 'lots', 'lot_edit' => 'lots',
-    'no_finish' => 'lots', 'rework' => 'lots', 'rework_use' => 'lots', 'rework_done' => 'lots', 'rework_merge' => 'lots', 'rework_void' => 'lots',
+    'no_finish' => 'lots', 'late_move' => 'lots', 'rework' => 'lots', 'rework_use' => 'lots', 'rework_done' => 'lots', 'rework_merge' => 'lots', 'rework_void' => 'lots',
     'delivery' => 'dispatch', 'delivery_void' => 'dispatch', 'return_sale' => 'dispatch',
     'recipe' => 'recipes', 'recipe_delete' => 'recipes', 'dye' => 'recipes', 'mach_add' => 'recipes', 'mach_edit' => 'recipes', 'mach_delete' => 'recipes',
     'skins' => 'skins', 'skins_back' => 'skins',
